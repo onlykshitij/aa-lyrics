@@ -66,6 +66,53 @@ class RepositoryTest {
         assertEquals(2, source.calls)
     }
 
+    private class FakeServer(var enabled: Boolean = true, var result: () -> SourceResult) : LyricsSource {
+        override val name = "Emby"
+        override val authoritative = true
+        var calls = 0
+        override fun enabledFor(track: TrackMetadata) = enabled
+        override suspend fun fetch(track: TrackMetadata): SourceResult { calls++; return result() }
+    }
+
+    @Test
+    fun `server lyrics win, online lyrics when switched, cached server copy only while unreachable`() = runTest {
+        val cache = MemoryCache()
+        val serverLyrics = RawLyrics("[00:01.00]From Emby", null, false, "Emby")
+        val server = FakeServer { SourceResult.Hit(serverLyrics) }
+        val online = FakeSource("LRCLIB") { SourceResult.Hit(synced) }
+        val repo = LyricsRepository(cache, listOf(server, online))
+
+        assertEquals("Emby", (repo.lyricsFor(track) as LyricsResult.Found).lyrics.source)
+        assertEquals(0, online.calls)
+
+        server.result = { SourceResult.Error(IOException("no tailscale"), retryable = true) }
+        assertEquals("Emby", (repo.lyricsFor(track) as LyricsResult.Found).lyrics.source)
+        assertEquals(0, online.calls)
+
+        server.enabled = false // user switched this song to online lyrics
+        assertEquals("net", (repo.lyricsFor(track) as LyricsResult.Found).lyrics.source)
+
+        server.enabled = true
+        server.result = { SourceResult.Hit(serverLyrics) }
+        assertEquals("Emby", (repo.lyricsFor(track) as LyricsResult.Found).lyrics.source)
+    }
+
+    @Test
+    fun `server miss falls back to online sources`() = runTest {
+        val server = FakeServer { SourceResult.Miss }
+        val repo = LyricsRepository(MemoryCache(), listOf(server, FakeSource("LRCLIB") { SourceResult.Hit(synced) }))
+        assertEquals("net", (repo.lyricsFor(track) as LyricsResult.Found).lyrics.source)
+    }
+
+    @Test
+    fun `one failing source among misses is not found, not offline, and not cached`() = runTest {
+        val cache = MemoryCache()
+        val down = FakeSource("down") { SourceResult.Error(IOException("502"), retryable = true) }
+        val repo = LyricsRepository(cache, listOf(FakeSource("a") { SourceResult.Miss }, down))
+        assertEquals(LyricsResult.NotFound, repo.lyricsFor(track))
+        assertTrue(cache.map.isEmpty())
+    }
+
     @Test
     fun `instrumental and plain fallbacks`() {
         assertTrue(LyricsRepository.toLyrics(RawLyrics(null, null, true, "x"), track) is Lyrics.Instrumental)

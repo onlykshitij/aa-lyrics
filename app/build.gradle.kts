@@ -80,6 +80,8 @@ android {
     testOptions {
         // Robolectric render tests need resources (strings) and real graphics.
         unitTests.isIncludeAndroidResources = true
+        // Robolectric start-up dominates; spread test classes over several JVMs.
+        unitTests.all { it.maxParallelForks = 4 }
     }
 
     buildFeatures {

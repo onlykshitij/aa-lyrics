@@ -169,6 +169,9 @@ data class LyricSettings(
     val lyricsPlusServer: String = DEFAULT_LYRICS_PLUS_SERVER,
     /** Audio delay per output route; overrides [audioDelayMs] for that route. */
     val routeDelaysMs: Map<String, Int> = emptyMap(),
+    /** Emby server Symfonium plays from; its lyrics come first when set. */
+    val embyServer: String = "",
+    val embyApiKey: String = "",
 )
 
 /** User preferences, persisted in SharedPreferences and exposed as one flow. */
@@ -193,6 +196,8 @@ class SettingsRepository(context: Context) {
             .putBoolean(KEY_ART_CARD, next.lyricsArtCard)
             .putInt(KEY_AUDIO_DELAY, next.audioDelayMs)
             .putString(KEY_LYRICS_PLUS, next.lyricsPlusServer)
+            .putString(KEY_EMBY_SERVER, next.embyServer)
+            .putString(KEY_EMBY_KEY, next.embyApiKey)
             .putString(KEY_ROUTE_DELAYS, next.routeDelaysMs.entries.joinToString(",") { "${it.key}=${it.value}" })
             .apply()
         _settings.value = next
@@ -215,6 +220,8 @@ class SettingsRepository(context: Context) {
             lyricsArtCard = prefs.getBoolean(KEY_ART_CARD, true),
             audioDelayMs = prefs.getInt(KEY_AUDIO_DELAY, 0),
             lyricsPlusServer = prefs.getString(KEY_LYRICS_PLUS, null) ?: DEFAULT_LYRICS_PLUS_SERVER,
+            embyServer = prefs.getString(KEY_EMBY_SERVER, null).orEmpty(),
+            embyApiKey = prefs.getString(KEY_EMBY_KEY, null).orEmpty(),
             routeDelaysMs = prefs.getString(KEY_ROUTE_DELAYS, "").orEmpty().split(',').mapNotNull { entry ->
                 val (k, v) = entry.split('=').takeIf { it.size == 2 } ?: return@mapNotNull null
                 v.toIntOrNull()?.let { k to it }
@@ -231,6 +238,17 @@ class SettingsRepository(context: Context) {
     fun setSongOffset(key: String, offsetMs: Long) {
         if (offsetMs == 0L) offsetPrefs.edit().remove(key).apply() else offsetPrefs.edit().putLong(key, offsetMs).apply()
         _songOffsets.value = if (offsetMs == 0L) _songOffsets.value - key else _songOffsets.value + (key to offsetMs)
+    }
+
+    private val onlinePrefs = context.getSharedPreferences("online_lyrics_songs", Context.MODE_PRIVATE)
+    private val _onlineLyricsSongs = MutableStateFlow(onlinePrefs.all.keys.toSet())
+
+    /** Songs (normalized track keys) the user switched from Emby lyrics to online lyrics. */
+    val onlineLyricsSongs: StateFlow<Set<String>> = _onlineLyricsSongs.asStateFlow()
+
+    fun setOnlineLyrics(key: String, online: Boolean) {
+        if (online) onlinePrefs.edit().putBoolean(key, true).apply() else onlinePrefs.edit().remove(key).apply()
+        _onlineLyricsSongs.value = if (online) _onlineLyricsSongs.value + key else _onlineLyricsSongs.value - key
     }
 
     private inline fun <reified E : Enum<E>> enumOr(key: String, default: E): E =
@@ -251,5 +269,7 @@ class SettingsRepository(context: Context) {
         const val KEY_AUDIO_DELAY = "audio_delay_ms"
         const val KEY_LYRICS_PLUS = "lyrics_plus_server"
         const val KEY_ROUTE_DELAYS = "route_delays"
+        const val KEY_EMBY_SERVER = "emby_server"
+        const val KEY_EMBY_KEY = "emby_api_key"
     }
 }

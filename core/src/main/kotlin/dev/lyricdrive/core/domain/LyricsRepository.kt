@@ -21,6 +21,12 @@ interface LyricsSource {
     /** Sources that can return per-word timing; consulted even after a line-synced hit. */
     val providesWordTiming: Boolean get() = false
 
+    /** The user's own media server (what their player shows): asked before the cache, its hit wins. */
+    val authoritative: Boolean get() = false
+
+    /** False skips this source for [track], e.g. when the user switched the song to online lyrics. */
+    fun enabledFor(track: TrackMetadata): Boolean = true
+
     suspend fun fetch(track: TrackMetadata): SourceResult
 }
 
@@ -54,8 +60,25 @@ class LyricsRepository(
     private val lineSyncedRecheckMs: Long = 3L * 24 * 60 * 60 * 1000,
 ) {
     suspend fun lyricsFor(track: TrackMetadata): LyricsResult {
+        var transientError: Throwable? = null
+        var answered = false
+        val primary = sources.filter { it.authoritative && it.enabledFor(track) }
+        for (source in primary) {
+            when (val result = fetchSafely(source, track)) {
+                is SourceResult.Hit -> toLyrics(result.lyrics, track)?.let { return found(track, result.lyrics to it) }
+                SourceResult.Miss -> answered = true
+                is SourceResult.Error -> if (result.retryable) transientError = result.cause
+            }
+        }
+        val primaryNames = sources.filter { it.authoritative }.map { it.name }.toSet()
+        val others = sources.filterNot { it.authoritative }
+
         var lineSynced: Pair<RawLyrics, Lyrics>? = null
-        val cached = runCatching { cache.get(track) }.getOrNull()
+        // A cached server copy only stands in while that server is enabled but unreachable.
+        val cached = runCatching { cache.get(track) }.getOrNull()?.takeUnless { c ->
+            val source = c.lyrics?.source
+            source in primaryNames && (transientError == null || primary.none { it.name == source })
+        }
         if (cached != null) {
             val parsed = cached.lyrics?.let { toLyrics(it, track) }
             if (parsed != null) {
@@ -63,28 +86,21 @@ class LyricsRepository(
                 // have line timing for. The cached lyrics stay the fallback (and are re-stamped).
                 val lineOnly = parsed is Lyrics.Synced && !parsed.hasWordTiming
                 val due = nowMs() - cached.fetchedAtMs >= lineSyncedRecheckMs
-                if (!lineOnly || !due || sources.none { it.providesWordTiming }) return LyricsResult.Found(parsed)
+                if (!lineOnly || !due || others.none { it.providesWordTiming } || cached.lyrics.source in primaryNames) return LyricsResult.Found(parsed)
                 lineSynced = cached.lyrics to parsed
             } else if (cached.lyrics == null && nowMs() - cached.fetchedAtMs < negativeTtlMs) {
                 return LyricsResult.NotFound
             }
         }
 
-        var transientError: Throwable? = null
-        for ((index, source) in sources.withIndex()) {
+        for ((index, source) in others.withIndex()) {
             if (lineSynced != null && !source.providesWordTiming) continue
-            val result = try {
-                source.fetch(track)
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                SourceResult.Error(e, retryable = true)
-            }
-            when (result) {
+            if (!source.enabledFor(track)) continue
+            when (val result = fetchSafely(source, track)) {
                 is SourceResult.Hit -> {
                     val lyrics = toLyrics(result.lyrics, track) ?: continue
                     val wordSynced = (lyrics as? Lyrics.Synced)?.hasWordTiming == true
-                    val laterWordSources = sources.drop(index + 1).any { it.providesWordTiming }
+                    val laterWordSources = others.drop(index + 1).any { it.providesWordTiming }
                     if (wordSynced || lyrics !is Lyrics.Synced || !laterWordSources) {
                         if (!wordSynced && lineSynced != null) return found(track, lineSynced)
                         runCatching { cache.put(track, result.lyrics, nowMs()) }
@@ -92,18 +108,29 @@ class LyricsRepository(
                     }
                     if (lineSynced == null) lineSynced = result.lyrics to lyrics
                 }
-                SourceResult.Miss -> Unit
+                SourceResult.Miss -> answered = true
                 is SourceResult.Error -> if (result.retryable) transientError = result.cause
             }
         }
 
         lineSynced?.let { return found(track, it) }
         if (transientError != null) {
+            // One flaky source while others answered is a miss, not "offline"; left uncached so it retries.
+            if (answered) return LyricsResult.NotFound
             return LyricsResult.Unavailable(transientError.message ?: transientError::class.simpleName.orEmpty())
         }
         runCatching { cache.put(track, null, nowMs()) }
         return LyricsResult.NotFound
     }
+
+    private suspend fun fetchSafely(source: LyricsSource, track: TrackMetadata): SourceResult =
+        try {
+            source.fetch(track)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            SourceResult.Error(e, retryable = true)
+        }
 
     private suspend fun found(track: TrackMetadata, hit: Pair<RawLyrics, Lyrics>): LyricsResult {
         runCatching { cache.put(track, hit.first, nowMs()) }

@@ -263,6 +263,24 @@ fun SettingsScreen(vm: LyricsViewModel, onBack: () -> Unit) {
                     Text(stringResource(R.string.sources_desc), color = Muted, fontSize = 12.sp, lineHeight = 16.sp)
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
+                        value = settings.embyServer,
+                        onValueChange = { v -> update { it.copy(embyServer = v.trim()) } },
+                        label = { Text(stringResource(R.string.emby_server)) },
+                        placeholder = { Text("https://emby.example.ts.net") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedTextField(
+                        value = settings.embyApiKey,
+                        onValueChange = { v -> update { it.copy(embyApiKey = v.trim()) } },
+                        label = { Text(stringResource(R.string.emby_api_key)) },
+                        singleLine = true,
+                        visualTransformation = androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(stringResource(R.string.emby_desc), color = Muted, fontSize = 12.sp, lineHeight = 16.sp, modifier = Modifier.padding(top = 6.dp, bottom = 10.dp))
+                    OutlinedTextField(
                         value = settings.lyricsPlusServer,
                         onValueChange = { v -> update { it.copy(lyricsPlusServer = v.trim()) } },
                         label = { Text(stringResource(R.string.lyrics_plus_server)) },

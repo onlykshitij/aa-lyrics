@@ -19,8 +19,8 @@ import dev.lyricdrive.render.LyricsController
  * tap-to-seek logic lives in the shared [LyricsController], so the car shows exactly what the
  * phone shows.
  *
- * - While moving: glanceable layout, browsing disabled, auto-follow forced on.
- * - When parked (and "Full screen when parked" is on): the cover panel slides in and all lines show.
+ * - Moving or parked, the same view: cover panel, scrolling lyrics, manual browsing, animated background.
+ * - While moving, the compact layout applies only if chosen in Settings.
  */
 class LyricsSurfaceRenderer(
     private val carContext: CarContext,
@@ -45,6 +45,7 @@ class LyricsSurfaceRenderer(
 
     private val surfaceCallback = object : SurfaceCallback {
         override fun onSurfaceAvailable(container: SurfaceContainer) {
+            Log.d(TAG, "surface available ${container.width}x${container.height} dpi=${container.dpi} valid=${container.surface?.isValid}")
             CarDiagnostics.mark(carContext, CarDiagnostics.Step.SURFACE)
             surface = container.surface
             width = container.width
@@ -69,12 +70,14 @@ class LyricsSurfaceRenderer(
         }
 
         override fun onVisibleAreaChanged(area: Rect) {
+            Log.d(TAG, "visible area $area")
             visibleArea = Rect(area)
         }
 
         override fun onStableAreaChanged(area: Rect) = Unit
 
         override fun onSurfaceDestroyed(container: SurfaceContainer) {
+            Log.d(TAG, "surface destroyed after $frameCount frames")
             stopLoop()
             surface = null
         }

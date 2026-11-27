@@ -23,6 +23,9 @@ interface SceneSource {
     val energy: Float
     fun positionMs(nowElapsedMs: Long): Long
     fun seekTo(positionMs: Long)
+    fun togglePlayPause() {}
+    fun skipToNext() {}
+    fun skipToPrevious() {}
 }
 
 class LiveSceneSource(private val session: NowPlayingSession) : SceneSource {
@@ -35,6 +38,9 @@ class LiveSceneSource(private val session: NowPlayingSession) : SceneSource {
     override val energy get() = session.energy.value
     override fun positionMs(nowElapsedMs: Long) = session.displayPositionAt(nowElapsedMs)
     override fun seekTo(positionMs: Long) = session.seekToLyric(positionMs)
+    override fun togglePlayPause() = session.togglePlayPause()
+    override fun skipToNext() = session.skipToNext()
+    override fun skipToPrevious() = session.skipToPrevious()
 }
 
 /**

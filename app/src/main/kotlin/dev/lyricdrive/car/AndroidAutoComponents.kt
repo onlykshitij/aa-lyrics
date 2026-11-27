@@ -14,7 +14,9 @@ import dev.lyricdrive.service.LyricsMirrorMediaService
 object AndroidAutoComponents {
     fun apply(context: Context, mode: AndroidAutoMode) {
         val pm = context.packageManager
-        set(pm, ComponentName(context, LyricsWeatherCarAppService::class.java), mode == AndroidAutoMode.BESIDE_MAPS)
+        // Full screen keeps the weather twin too: Android Auto doesn't show notifications from a navigation
+        // app that isn't navigating, so the "Open lyrics?" prompt needs it (it also lists both entries).
+        set(pm, ComponentName(context, LyricsWeatherCarAppService::class.java), mode != AndroidAutoMode.MEDIA_PLAYER)
         set(pm, ComponentName(context, LyricsCarAppService::class.java), mode == AndroidAutoMode.FULL_SCREEN)
         set(pm, ComponentName(context, LyricsMirrorMediaService::class.java), mode == AndroidAutoMode.MEDIA_PLAYER)
     }

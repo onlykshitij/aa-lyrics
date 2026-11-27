@@ -57,7 +57,7 @@ class NowPlayingSession(
         .distinctUntilChanged()
         .stateIn(scope, SharingStarted.Eagerly, null)
 
-    val lyrics: StateFlow<LyricsState> = pipeline.states(track, connectivity.online)
+    val lyrics: StateFlow<LyricsState> = pipeline.states(track, connectivity.online, settings.onlineLyricsSongs)
         .stateIn(scope, SharingStarted.Eagerly, LyricsState.Idle)
 
     private val fullTimeline: Flow<LyricsTimeline> = lyrics
@@ -128,6 +128,16 @@ class NowPlayingSession(
     fun nudgeSongOffset(deltaMs: Long) {
         val key = track.value?.let(TrackNormalizer::cacheKey) ?: return
         settingsRepository.setSongOffset(key, (songOffsetMs() + deltaMs).coerceIn(-5_000, 5_000))
+    }
+
+    /** Emby is set up, so the current song can switch between Emby and online lyrics. */
+    val canSwitchLyricsSource: Boolean
+        get() = settingsRepository.settings.value.let { it.embyServer.isNotBlank() && it.embyApiKey.isNotBlank() }
+
+    /** Flip the current song between Emby lyrics (default) and online sources; remembered per song. */
+    fun toggleLyricsSource() {
+        val key = track.value?.let(TrackNormalizer::cacheKey) ?: return
+        settingsRepository.setOnlineLyrics(key, key !in settingsRepository.onlineLyricsSongs.value)
     }
 
     fun resetSongOffset() {

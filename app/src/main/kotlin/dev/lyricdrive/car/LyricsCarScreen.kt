@@ -8,6 +8,8 @@ import androidx.car.app.model.CarIcon
 import androidx.car.app.model.Template
 import androidx.car.app.navigation.model.NavigationTemplate
 import androidx.core.graphics.drawable.IconCompat
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.lifecycleScope
 import dev.lyricdrive.LyricDriveApp
 import dev.lyricdrive.R
@@ -31,6 +33,10 @@ class LyricsCarScreen(carContext: CarContext) : Screen(carContext) {
         CarDiagnostics.mark(carContext, CarDiagnostics.Step.SCREEN)
         lifecycle.addObserver(driving)
         lifecycle.addObserver(renderer)
+        lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) { graph.carPrompt.carScreenVisible = true }
+            override fun onStop(owner: LifecycleOwner) { graph.carPrompt.carScreenVisible = false }
+        })
         nowPlaying.refreshSessions()
         lifecycleScope.launch {
             nowPlaying.snapshot.map { it.isPlaying }.distinctUntilChanged().drop(1).collect { invalidate() }
@@ -48,7 +54,10 @@ class LyricsCarScreen(carContext: CarContext) : Screen(carContext) {
             .build()
 
         // PAN enables surface scroll gestures on hosts that gate them behind pan mode.
-        val mapStrip = ActionStrip.Builder().addAction(Action.PAN).build()
+        val mapStrip = ActionStrip.Builder()
+            .apply { if (nowPlaying.canSwitchLyricsSource) addAction(iconAction(R.drawable.ic_swap_source) { nowPlaying.toggleLyricsSource() }) }
+            .addAction(Action.PAN)
+            .build()
 
         return NavigationTemplate.Builder()
             .setActionStrip(strip)

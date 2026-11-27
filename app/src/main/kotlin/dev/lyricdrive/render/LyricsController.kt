@@ -34,7 +34,7 @@ class LyricsController(
     private val source: SceneSource,
     private val settings: () -> LyricSettings,
     private val density: Float,
-    /** Car is moving: no manual browsing, toned-down party effects, compact layout if chosen. */
+    /** Car is moving: compact layout if chosen; browsing and effects stay as when parked. */
     private val isMoving: () -> Boolean = { false },
     /** Car night signal or phone dark theme. */
     private val nightSignal: () -> Boolean = { false },
@@ -109,10 +109,10 @@ class LyricsController(
         lastFrameNanos = frameTimeNanos
         driftTime += dt * (0.35f + 0.9f * source.energy) * if (source.isPlaying) 1f else 0.25f
 
-        // Parked full-screen expansion.
+        // Media-screen layout: cover, title and progress beside the lyrics, parked or moving.
         // The cover panel needs a wide area; beside Maps the lyrics get a narrower split pane.
         val wide = lyricsArea.width() > lyricsArea.height() * 1.4f
-        val wantExpanded = supportsFullScreen && prefs.fullScreenWhenParked && !moving && wide
+        val wantExpanded = supportsFullScreen && prefs.fullScreenWhenParked && wide
         if (wantExpanded != expandedTarget) {
             expandedTarget = wantExpanded
             resumeFollowing()
@@ -122,7 +122,6 @@ class LyricsController(
 
         // Hold / resume of manual browsing.
         if (!isFollowing && !inPanMode && SystemClock.uptimeMillis() >= holdUntilUptime) resumeFollowing()
-        if (moving && !isFollowing) resumeFollowing()
 
         // Lyrics content.
         val track = source.track
@@ -157,10 +156,14 @@ class LyricsController(
         val activeSet = if (synced) timeline.activeIndices(position).toSet() else emptySet()
         val firstActive = activeSet.minOrNull() ?: active
 
-        updateBeat(dt, lines, active, position, moving)
+        updateBeat(dt, lines, active, position)
 
         // Scroll.
-        val contentRect = painter.contentRect(lyricsArea, expanded = expansion >= 0.5f)
+        // Android Auto shrinks the visible area for a few seconds while its buttons show (top and right).
+        // The cover panel sits on the left, clear of them, so it uses the surface with the same margins
+        // on every side instead of jumping smaller and back.
+        val panelArea = Rect(lyricsArea.left, (height - lyricsArea.bottom).coerceIn(0, lyricsArea.bottom), (width - lyricsArea.left).coerceAtLeast(lyricsArea.right), lyricsArea.bottom)
+        val contentRect = painter.contentRect(lyricsArea, expanded = expansion >= 0.5f, panelArea)
         lastContentRect = contentRect
         lastTextSize = 30f * density * textScale
         lastTypeface = theme.typeface
@@ -203,7 +206,7 @@ class LyricsController(
                 pulse = pulse,
                 activity = activity,
                 beatIndex = beatIndex,
-                partyAllowed = !moving,
+                partyAllowed = true,
                 scrim = if (theme.light) 0f else scrimFor(theme, ambient),
             ),
         ) }?.let { e ->
@@ -242,6 +245,10 @@ class LyricsController(
             tapRect = tapRect?.takeIf { tapAge < TAP_FEEDBACK_MS },
             tapProgress = (tapAge.toFloat() / TAP_FEEDBACK_MS).coerceIn(0f, 1f),
             textSize = lastTextSize,
+            durationMs = track?.durationMs,
+            lyricsSource = (state as? LyricsState.Ready)?.lyrics?.source,
+            isPlaying = source.isPlaying,
+            panelArea = panelArea,
         )
         drawSafely(canvas, frame)
     }
@@ -306,7 +313,7 @@ class LyricsController(
     }
 
     /** Word onsets drive the disco pulse / spectrum activity; rate-limited to 3 Hz (photosensitivity). */
-    private fun updateBeat(dt: Float, lines: List<LyricLine>, active: Int, position: Long, moving: Boolean) {
+    private fun updateBeat(dt: Float, lines: List<LyricLine>, active: Int, position: Long) {
         pulse *= exp(-dt * 6f)
         activity *= exp(-dt * 1.2f)
         if (active != lastActive) {
@@ -323,7 +330,7 @@ class LyricsController(
             val nowUp = SystemClock.uptimeMillis()
             if (nowUp - lastPulseUptime >= MIN_PULSE_INTERVAL_MS) {
                 lastPulseUptime = nowUp
-                pulse = if (moving) 0.4f else 1f
+                pulse = 1f
             }
         }
     }
@@ -345,7 +352,7 @@ class LyricsController(
 
     // ------------------------------------------------------------------ input
 
-    private fun browsingAllowed() = !isMoving() && settings().animationStyle.spec().layout == LayoutKind.LIST
+    private fun browsingAllowed() = settings().animationStyle.spec().layout == LayoutKind.LIST
 
     /** [dy] > 0 moves content up (finger moving up). */
     fun onScroll(dy: Float) {
@@ -375,12 +382,17 @@ class LyricsController(
     }
 
     fun onPanModeChanged(panning: Boolean) {
-        inPanMode = panning && !isMoving()
+        inPanMode = panning
         if (inPanMode) pauseFollowing() else holdUntilUptime = SystemClock.uptimeMillis() + RESUME_DELAY_MS
     }
 
     /** Tap-to-resync: seek the player to the tapped line. */
     fun onTap(x: Float, y: Float) {
+        when {
+            painter.previousButton.contains(x, y) -> return source.skipToPrevious()
+            painter.playPauseButton.contains(x, y) -> return source.togglePlayPause()
+            painter.nextButton.contains(x, y) -> return source.skipToNext()
+        }
         if (!isFollowing && painter.resumeButton.contains(x, y)) return resumeFollowing()
         val lines = shownLines?.takeIf { shownSynced } ?: return
         val row = painter.hitRows.firstOrNull { (_, rect) -> rect.contains(x, y) } ?: return

@@ -104,7 +104,11 @@ fun LyricsScreen(vm: LyricsViewModel, onOpenSettings: () -> Unit) {
     Box(Modifier.fillMaxSize()) {
         LyricsCanvas(controller, Modifier.fillMaxSize(), lyricsArea = { area })
         Column(Modifier.fillMaxSize().safeDrawingPadding()) {
-            Header(ui, timingBadge(ui.lyrics, settings.wordHighlight), onSync = { showSync = !showSync }, onSettings = onOpenSettings)
+            val nowPlaying = (LocalContext.current.applicationContext as LyricDriveApp).graph.nowPlaying
+            Header(
+                ui, timingBadge(ui.lyrics, settings.wordHighlight), onSync = { showSync = !showSync }, onSettings = onOpenSettings,
+                onSwitchSource = if (settings.embyServer.isNotBlank() && settings.embyApiKey.isNotBlank()) nowPlaying::toggleLyricsSource else null,
+            )
             Box(
                 Modifier
                     .weight(1f)
@@ -177,7 +181,7 @@ private fun timingBadge(state: LyricsState, mode: WordHighlight): String? {
 }
 
 @Composable
-private fun Header(ui: NowPlayingUi, badge: String?, onSync: () -> Unit, onSettings: () -> Unit) {
+private fun Header(ui: NowPlayingUi, badge: String?, onSync: () -> Unit, onSettings: () -> Unit, onSwitchSource: (() -> Unit)? = null) {
     val track = ui.track
     Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 12.dp), verticalAlignment = Alignment.CenterVertically) {
         if (track != null) {
@@ -196,6 +200,11 @@ private fun Header(ui: NowPlayingUi, badge: String?, onSync: () -> Unit, onSetti
                 Text(track.title, color = LocalChrome.current, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(track.artist, color = LocalChrome.current.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                 badge?.let { Text(it, color = LocalChrome.current.copy(alpha = 0.5f), fontSize = 12.sp, maxLines = 1) }
+            }
+        }
+        if (track != null && onSwitchSource != null) {
+            IconButton(onClick = onSwitchSource, modifier = Modifier.size(56.dp)) {
+                Icon(painterResource(R.drawable.ic_swap_source), stringResource(R.string.switch_lyrics_source), tint = LocalChrome.current)
             }
         }
         if (track != null) {

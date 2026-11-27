@@ -3,6 +3,9 @@ package dev.lyricdrive.ui
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -48,6 +51,10 @@ class MainActivity : ComponentActivity() {
             }
             CrashReporter.stage(this, "Opening phone interface")
             openLyrics()
+            // The car "Open lyrics?" prompt is a notification.
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 0)
+            }
             lifecycleScope.launch {
                 delay(5_000)
                 CrashReporter.stage(this@MainActivity, "Phone interface remained open for five seconds")

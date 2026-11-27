@@ -4,6 +4,7 @@ import dev.lyricdrive.core.match.TrackNormalizer
 import dev.lyricdrive.core.model.LyricsState
 import dev.lyricdrive.core.model.TrackMetadata
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.dropWhile
@@ -27,11 +28,13 @@ class LyricsPipeline(
     private val debounceMs: Long = 400,
     private val retryBackoffMs: List<Long> = listOf(15_000, 30_000, 60_000, 120_000, 300_000),
 ) {
-    fun states(tracks: Flow<TrackMetadata?>, online: Flow<Boolean>): Flow<LyricsState> =
-        tracks
-            .debounce(debounceMs)
-            .distinctUntilChanged { a, b -> a?.let(::identity) == b?.let(::identity) }
-            .flatMapLatest { track -> if (track == null) flowOf(LyricsState.Idle) else lookup(track, online) }
+    /** [switchedSongs]: track keys whose source choice the user flipped; a flip re-runs the lookup. */
+    fun states(tracks: Flow<TrackMetadata?>, online: Flow<Boolean>, switchedSongs: Flow<Set<String>> = flowOf(emptySet())): Flow<LyricsState> =
+        combine(tracks.debounce(debounceMs), switchedSongs) { track, switched ->
+            track to (track != null && TrackNormalizer.cacheKey(track) in switched)
+        }
+            .distinctUntilChanged { a, b -> a.first?.let(::identity) == b.first?.let(::identity) && a.second == b.second }
+            .flatMapLatest { (track, _) -> if (track == null) flowOf(LyricsState.Idle) else lookup(track, online) }
 
     private fun lookup(track: TrackMetadata, online: Flow<Boolean>): Flow<LyricsState> = flow {
         emit(LyricsState.Loading(track))

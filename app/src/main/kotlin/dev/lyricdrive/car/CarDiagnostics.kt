@@ -22,7 +22,10 @@ object CarDiagnostics {
             val recovery = context.getSharedPreferences("recovery", Context.MODE_PRIVATE)
             if (exit.reason != android.app.ApplicationExitInfo.REASON_CRASH_NATIVE ||
                 exit.timestamp <= recovery.getLong("native_exit_handled", 0)) return
-            recovery.edit().putLong("native_exit_handled", exit.timestamp).putBoolean("pending_crash", true).commit()
+            // Record only. Native exits also come from the car surface (reported as foreground too), and
+            // recovery's safe graphics would reset the user's theme; phone UI start-up crashes are still
+            // caught by CrashReporter's launch marker.
+            recovery.edit().putLong("native_exit_handled", exit.timestamp).commit()
             context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
                 .putString(KEY_ERROR, "Native process crash: ${exit.description.orEmpty()} (status ${exit.status}). Android ended the process outside the Java exception handler.")
                 .putLong(KEY_ERROR_AT, exit.timestamp).commit()
