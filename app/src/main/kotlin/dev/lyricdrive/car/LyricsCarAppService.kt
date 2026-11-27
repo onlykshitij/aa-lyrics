@@ -1,8 +1,6 @@
 package dev.lyricdrive.car
 
-import android.content.ComponentName
 import android.content.Intent
-import android.util.Log
 import android.content.pm.ApplicationInfo
 import androidx.car.app.CarAppService
 import androidx.car.app.Screen
@@ -49,26 +47,6 @@ class LyricsCarSession : Session() {
                     .setHeaderAction(androidx.car.app.model.Action.APP_ICON)
                     .build()
         }
-        openFullScreenIfAsked(intent)
         return LyricsCarScreen(carContext)
-    }
-
-    override fun onNewIntent(intent: Intent) = openFullScreenIfAsked(intent)
-
-    /**
-     * The "Open lyrics?" prompt has to go through the weather twin (Android Auto hides notifications
-     * from a navigation app that isn't navigating); in full-screen mode it then hands over here.
-     */
-    private fun openFullScreenIfAsked(intent: Intent) {
-        if (!intent.getBooleanExtra(EXTRA_OPEN_FULL_SCREEN, false)) return
-        try {
-            carContext.startCarApp(Intent(Intent.ACTION_VIEW).setComponent(ComponentName(carContext, LyricsCarAppService::class.java)))
-        } catch (e: RuntimeException) {
-            Log.w("LyricsCarSession", "Host refused to open the full-screen view; staying beside Maps", e)
-        }
-    }
-
-    companion object {
-        const val EXTRA_OPEN_FULL_SCREEN = "dev.lyricdrive.OPEN_FULL_SCREEN"
     }
 }

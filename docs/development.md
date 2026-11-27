@@ -198,8 +198,11 @@ Full screen keeps the weather twin enabled because Android Auto does not show no
 
 `CarLyricsPrompt` posts an "Open lyrics?" notification with a `CarAppExtender`, once per song. It does so only while Android Auto is projecting, music is playing, LyricDrive's car screen is not visible, and the mode is Beside Maps or Full screen. The notification times out after 30 s.
 
-- Yes is a `CarPendingIntent` for the weather twin. In full-screen mode the intent carries `EXTRA_OPEN_FULL_SCREEN`, and that session calls `CarContext.startCarApp` for `LyricsCarAppService`. Whether the host honours that hand-over is not tested yet. If the host refuses, the side panel opens.
-- No is a broadcast to `CarLyricsPrompt.NoReceiver`. After it, the prompt stays quiet until the phone reconnects.
+- Yes is a `CarPendingIntent` for the weather twin, so LyricDrive opens beside Maps in either mode. In full-screen mode, the full-screen view stays one tap away through the "LyricDrive Full screen" launcher entry.
+- No is a broadcast to `CarLyricsPrompt.NoReceiver`. After it, the prompt stays quiet until the phone disconnects from Android Auto and reconnects, so skipping songs doesn't bring it back.
+- Without a tap the prompt disappears after 30 s, and the next song asks again. Each song is asked at most once per connection.
+
+A build that handed Yes over to the full-screen service (`CarContext.startCarApp`, then `finishCarApp` on the twin) was tried on the Desktop Head Unit and removed. Android Auto returned to the previous screen, often the app launcher, which covered the full-screen view, and it left no way to keep Maps and lyrics side by side.
 
 The notification channel has importance LOW on the phone, and `CarAppExtender` raises it to HIGH in the car. The prompt needs `POST_NOTIFICATIONS`, which `MainActivity` requests.
 

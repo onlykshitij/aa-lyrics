@@ -70,15 +70,11 @@ class CarLyricsPrompt(
     private fun maybeAsk(track: TrackMetadata) {
         val key = TrackNormalizer.cacheKey(track)
         if (!projecting || declined || carScreenVisible || key == askedFor) return
-        val fullScreen = when (settings.settings.value.androidAutoMode) {
-            AndroidAutoMode.BESIDE_MAPS -> false
-            AndroidAutoMode.FULL_SCREEN -> true
-            AndroidAutoMode.MEDIA_PLAYER -> return
-        }
+        if (settings.settings.value.androidAutoMode == AndroidAutoMode.MEDIA_PLAYER) return
         askedFor = key
-        // Always the weather twin: Android Auto opens that one for this notification anyway.
+        // Always the weather twin: Android Auto only shows this notification for it, and it opens
+        // LyricDrive beside Maps. Full screen stays a launcher tap away ("LyricDrive Full screen").
         val target = Intent().setComponent(ComponentName(app, LyricsWeatherCarAppService::class.java))
-            .putExtra(LyricsCarSession.EXTRA_OPEN_FULL_SCREEN, fullScreen)
         val open = CarPendingIntent.getCarApp(app, 0, target, 0)
         val no = PendingIntent.getBroadcast(app, 1, Intent(app, NoReceiver::class.java), PendingIntent.FLAG_IMMUTABLE)
         val title = app.getString(R.string.prompt_title)

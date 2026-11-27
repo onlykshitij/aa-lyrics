@@ -67,7 +67,9 @@ Beside Maps puts LyricDrive in a panel next to Google Maps or Waze, so navigatio
 
 Full screen registers LyricDrive as a navigation app, so it replaces Maps while open. If it was open when you parked, Android Auto brings it back on the next connection, as it does for Maps.
 
-In full-screen mode Android Auto lists two entries, "LyricDrive" and "LyricDrive Full screen". Android Auto doesn't show notifications from a navigation app that isn't navigating, so the beside-Maps entry stays registered to carry the "Open lyrics?" prompt. Tapping Yes asks Android Auto to switch to the full-screen entry; whether Android Auto allows that is not tested yet. To show only one icon, untick "LyricDrive" in Android Auto's Customise launcher. The prompt keeps working, because hiding an icon doesn't remove the entry.
+In full-screen mode Android Auto lists two entries, "LyricDrive" and "LyricDrive Full screen". Android Auto doesn't show notifications from a navigation app that isn't navigating, so the beside-Maps entry stays registered to carry the "Open lyrics?" prompt. Tapping Yes opens LyricDrive beside Maps. For the whole screen, open "LyricDrive Full screen" from the launcher. Keep both icons: the first one gives you Maps and lyrics side by side.
+
+After No, the prompt stays quiet until the phone disconnects from Android Auto and reconnects, so skipping songs doesn't bring it back. If you don't tap either button, it disappears after 30 seconds and the next song asks again.
 
 ## Lyrics when the phone app is closed
 
