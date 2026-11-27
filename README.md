@@ -1,77 +1,124 @@
 # LyricDrive
 
-**Synced lyrics for your phone and Android Auto.** Keep listening in Spotify, YouTube Music, Metrolist or another music app—LyricDrive follows the song and shows the words in time.
+LyricDrive shows synced lyrics on your phone and on Android Auto for whatever is playing in another app, such as Symfonium, Spotify, YouTube Music or Metrolist. It follows the song and highlights each line as it is sung.
 
-## Download and install
+This is a fork of [IAmCosmin-YT/aa-lyrics](https://github.com/IAmCosmin-YT/aa-lyrics). It was made for listening in Symfonium from an Emby server, with a car screen that looks like a media player.
 
-This app uses a special Layout for Android Auto. In order to use that, you will need to install it through [KingInstaller](https://github.com/fcaronte/KingInstaller/releases), so that it can be signed as it was installed from a verified store (Play Store).
+## What this fork changes
 
-**[Download latest car APK](https://github.com/IAmCosmin-YT/aa-lyrics/releases/latest/download/LyricDrive-car.apk)** · **[Download latest media APK](https://github.com/IAmCosmin-YT/aa-lyrics/releases/latest/download/LyricDrive-media.apk)**
+- Lyrics come from your Emby server first. Symfonium reads its lyrics from Emby, so the car shows the same text as the phone. Online sources only run when Emby has no lyrics for the song or can't be reached.
+- A swap button on the car screen and in the phone header switches the current song between Emby and online lyrics. LyricDrive remembers the choice per song.
+- On wide car screens a panel shows the cover, title, artist, a progress bar with elapsed and total time, previous, play/pause and next buttons, and which service supplied the lyrics. The lyrics scroll beside it. Android Auto hides its own buttons after a few seconds; these stay on screen.
+- Manual scrolling and the animated background stay on while the car moves.
+- When a song starts and LyricDrive isn't on the car screen, Android Auto shows an "Open lyrics?" prompt with Yes and No. After No, it stays quiet until the phone reconnects to the car.
+- Changing the Android Auto display mode takes effect at the next connection. Before, it broke the car screen with "LyricDrive has encountered an unexpected error".
+- If one lyrics service is down while the others answered, the app reports "No lyrics" for the song. Before, it said the phone was offline.
 
-Android 10 or newer. Download an APK on your phone and open it to install. **You do not need Android Studio or Gradle.** Choose one variant; both use the same app ID.
+Tested on a OnePlus 11R with Android 16, Android Auto 18.0, Symfonium 15.1 and Emby 4.10, through the Android Auto Desktop Head Unit. It has not been tried in a car yet, and wireless Android Auto is untested.
 
-| Choose | What you get | Android Auto setup |
-| --- | --- | --- |
-| **Car** | Animated lyrics on their own car surface, with full-screen and beside-Maps modes | Car App Library host and installation restrictions apply. Use a trusted Play installation or a compatible installer setup, such as KingInstaller. |
-| **Media** | Current lyrics in Android Auto’s media player, alongside Maps or Waze | Enable Android Auto developer mode and **Unknown sources** for sideloaded media apps. |
+## Install
 
-Both variants show lyrics on your phone. [All releases and version history](https://github.com/IAmCosmin-YT/aa-lyrics/releases) · [Latest build status](https://github.com/IAmCosmin-YT/aa-lyrics/actions)
+There are no prebuilt APKs for this fork. The download links in the upstream repository install upstream's version, without these changes.
 
-The download links always select the latest successfully published build. Public APK version codes start above the earlier local test builds. CI publishes both APKs after tests and builds pass on the default branch. APKs are debug-signed testing builds; updates must use the same signing key. Android may require uninstalling a build signed with a different key, which removes its local data.
+1. Build the car variant. You need JDK 17 or newer and Android SDK 35.
+
+   ```sh
+   ./gradlew :app:assembleCarDebug
+   ```
+
+2. Connect the phone with USB debugging on. Disconnect it from Android Auto first. Installing while Android Auto is connected can make Android Auto restart LyricDrive in a loop that crashes it; restarting Android Auto clears that.
+
+3. Install with the Play Store recorded as the installer. Android Auto only lists car apps that came from a trusted store, and its Unknown sources switch doesn't change that.
+
+   ```sh
+   adb install -r -i com.android.vending app/build/outputs/apk/car/debug/app-car-debug.apk
+   ```
+
+   On OnePlus phones an "Installing" screen with a Close button appears. Leave it alone. Close cancels the install.
+
+4. Turn on Android Auto developer mode: in Android Auto's settings, tap Version ten times. Then open the menu, choose Developer settings and switch on Unknown sources.
 
 ## First launch
 
-1. Open LyricDrive and tap **Grant notification access**. Enable LyricDrive in the Android settings screen, then return to the app.
-2. Start a song in your music player. Lyrics appear automatically; LyricDrive does not play or record audio.
-3. Connect Android Auto, then open LyricDrive on the car display. In the car variant, choose the display mode under **Settings → Android Auto**.
+1. Open LyricDrive and tap Grant notification access. Enable LyricDrive in the Android settings screen, then return to the app.
+2. Allow notifications when Android asks. The "Open lyrics?" prompt in the car is a notification.
+3. Start a song in your music player. Lyrics appear automatically. LyricDrive doesn't play or record audio.
+4. Connect Android Auto, then open LyricDrive on the car display.
 
 Local audio permission is optional. It lets LyricDrive read lyrics embedded in music files on your phone.
 
-**Samsung / sideloaded apps:** if notification access is greyed out, open **App info → ⋮ → Allow restricted settings**, then try again.
+On Samsung and with other sideloaded apps, notification access can be greyed out. Open App info, then the menu, choose Allow restricted settings and try again.
+
+## Lyrics from Emby
+
+1. In Emby's web dashboard, open Settings > Advanced > API Keys and create a key named LyricDrive.
+2. In LyricDrive, open Settings > App > Lyrics sources. Enter your server address, for example `https://emby.example.ts.net`, and paste the key.
+
+LyricDrive finds the playing song on Emby by title, artist and length. Emby serves lyrics from `.lrc` files next to your music and from lyrics embedded in the files. If a song has both, LyricDrive uses the `.lrc` file.
+
+Your phone needs to reach the server in the car too, for example over Tailscale. When Emby can't be reached, LyricDrive uses its cached copy or searches online.
+
+## Full screen or beside Maps
+
+Choose the mode under Settings > Android Auto, then reconnect to the car.
+
+Beside Maps puts LyricDrive in a panel next to Google Maps or Waze, so navigation stays on screen.
+
+Full screen registers LyricDrive as a navigation app, so it replaces Maps while open. If it was open when you parked, Android Auto brings it back on the next connection, as it does for Maps.
+
+In full-screen mode Android Auto lists two entries, "LyricDrive" and "LyricDrive Full screen". Android Auto doesn't show notifications from a navigation app that isn't navigating, so the beside-Maps entry stays registered to carry the "Open lyrics?" prompt. Tapping Yes asks Android Auto to switch to the full-screen entry; whether Android Auto allows that is not tested yet. To show only one icon, untick "LyricDrive" in Android Auto's Customise launcher. The prompt keeps working, because hiding an icon doesn't remove the entry.
 
 ## Lyrics when the phone app is closed
 
-Notification access must remain enabled. If Android stops background lookups, open **Settings → App → Background activity** in LyricDrive:
+Notification access must stay enabled. If Android stops background lookups, open Settings > App > Background activity in LyricDrive:
 
-- In Android’s battery optimization list, choose **All apps → LyricDrive → Don’t optimize**.
-- On Samsung, also check **App info → Battery → Unrestricted**.
+- In Android's battery optimization list, choose All apps, then LyricDrive, then Don't optimize.
+- On Samsung, also set App info > Battery to Unrestricted.
 
-Android Auto and the notification listener can start LyricDrive without opening the phone UI. Battery settings may help Android keep it running; device restrictions can still affect background execution.
+Android Auto and the notification listener can start LyricDrive without opening the phone app. Battery settings help Android keep it running, but some phones still stop background apps.
 
-## Make it yours
+## Settings
 
-Settings are organized into four pages:
+Settings has four pages. Appearance has a live preview, nine backgrounds, lyric animations, highlight colors and brightness. Playback sets word timing (automatic, real only or off) and the audio delay for the current output, such as Bluetooth or Android Auto. Android Auto holds the display mode, the driving layout and the album cover panel. App covers background activity, permissions, the offline cache, lyrics sources and diagnostics.
 
-- **Appearance:** a live preview, nine distinct backgrounds, lyric animations, highlight colors and brightness. Similar album backgrounds are consolidated into **Cover blend**; the old Black option becomes **OLED minimal**.
-- **Playback:** automatic, real-only or disabled word timing, plus audio delay for the current output route.
-- **Android Auto:** display mode, driving layout and parked full-screen behavior.
-- **App:** background activity, permissions, offline cache, optional lyrics server and diagnostics.
-
-Tap a lyric line to seek. Drag to browse; auto-follow resumes after four seconds. Use the sync button for a per-song timing adjustment. Appearance choices apply to both phone and car.
+Tap a lyric line to seek to it. Drag to scroll through the lyrics; they follow the song again after four seconds. The sync button shifts timing for the current song. Appearance choices apply to the phone and the car.
 
 ## Offline use and sources
 
-Lyrics are saved automatically for replay without an internet connection. Settings shows how many songs are cached and lets you clear them without resetting your preferences or sync adjustments. The app keeps up to 500 disk lookups and a small memory cache.
+LyricDrive saves lyrics so songs you've played before work without a connection. Settings shows how many songs are cached and can clear them without resetting your preferences or timing adjustments. The cache keeps up to 500 lookups on disk and a small cache in memory.
 
-Sources include BetterLyrics, Apple Music lyrics through Paxsenix, Unison, LyricsPlus, LRCLIB and embedded file tags. Availability and word timing depend on the song and provider; line-timed songs can use estimated word timing. The app contains no bundled song lyrics.
+Sources, in order: your Emby server, then BetterLyrics, Apple Music lyrics through Paxsenix, Unison, LyricsPlus, LRCLIB and lyrics embedded in local files. Online lookups send song details such as the title and artist to these services. Availability and word timing depend on the song and the service. Songs with only line timing can use estimated word timing. The app bundles no lyrics.
 
 ## Troubleshooting
 
-- **No song detected:** check notification access, start playback in your music app, then return to LyricDrive.
-- **No lyrics:** check connectivity and try another track. Cached songs remain available offline.
-- **Lyrics stop in the car:** check **App → Background activity** and ensure notification access is still enabled.
-- **App closes on launch:** long-press the LyricDrive icon and choose **Recovery**. Share the report or try **Open with safe graphics**.
-- **Car variant missing in Android Auto:** check **Settings → Android Auto** for installer information and setup instructions. Android Auto’s Unknown sources switch alone does not unlock Car App Library apps.
-- **Changed a car display mode:** reconnect Android Auto for the change to appear.
+| Problem | What to check |
+| --- | --- |
+| No song detected | Notification access is on. Start playback in your music app, then return to LyricDrive. |
+| No lyrics | The phone has a connection, and for Emby, the server address and API key. Try another song. Cached songs work offline. |
+| Wrong lyrics from Emby | Tap the swap button to use online lyrics for that song. |
+| Lyrics stop in the car | Settings > App > Background activity, and notification access is still on. |
+| "Open lyrics?" never appears in the car | LyricDrive is allowed to post notifications. In full-screen mode, the "LyricDrive" entry must stay installed; hiding its icon is fine. |
+| Car screen shows "LyricDrive has encountered an unexpected error" | Close it and reconnect. If it happens right after an update, force-stop Android Auto and reconnect. |
+| App closes on launch | Long-press the LyricDrive icon and choose Recovery to share the report. Open with safe graphics also switches your theme to high contrast, the animation to Glance and word highlighting off. |
+| Car variant missing in Android Auto | It must be installed with `adb install -i com.android.vending` or through Play. Unknown sources alone doesn't unlock car apps. |
+| Changed the car display mode | Reconnect Android Auto. |
 
 ## For developers
 
-JDK 17+ and Android SDK 35 are required only when building from source:
+Building needs JDK 17 or newer and Android SDK 35:
 
 ```sh
-python3 tools/check_icu_regex.py  # Native ICU runtime required
-./gradlew :core:test
+python3 tools/check_icu_regex.py  # needs the native ICU runtime
+./gradlew :core:test :app:testCarDebugUnitTest
 ./gradlew :app:assembleCarDebug :app:assembleMediaDebug --max-workers=1
 ```
 
-[Development and architecture reference](docs/development.md) · [Startup crash investigation](docs/crash-review.md)
+Build both flavors with `--max-workers=1`. Both export Room schemas to the same folder, and two exports at once fail with `Empty schema file`. One flavor alone builds fine without the flag.
+
+`gradle.properties` turns on parallel builds, the build cache and the configuration cache. With the Gradle daemon running, rebuilding the APK after a small change takes a few seconds. The Robolectric UI tests take about four and a half minutes.
+
+[Development and architecture reference](docs/development.md) · [Crash investigations](docs/crash-review.md)
+
+## License
+
+Upstream LyricDrive has no license file, and this fork doesn't add one. The code belongs to its authors. Lyrics belong to their artists and publishers, and each lyrics service has its own terms.

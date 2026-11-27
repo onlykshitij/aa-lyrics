@@ -1,211 +1,232 @@
-For installation and everyday use, see the [main guide](../README.md). This reference preserves the detailed architecture, build and device-testing notes.
+For installation and everyday use, see the [main guide](../README.md). This reference keeps the detailed notes on architecture, builds and device testing.
 
 # LyricDrive
 
-Real-time synced (karaoke) lyrics on the Android Auto display for whatever is playing in another
-app — Spotify, YouTube Music, Metrolist, Deezer, Tidal, local players. LyricDrive never plays
-audio; it observes the system media sessions, finds lyrics, and renders them in sync.
+LyricDrive shows synced karaoke lyrics on the Android Auto display for whatever another app is playing, such as Symfonium, Spotify, YouTube Music, Metrolist, Deezer, Tidal or a local player. LyricDrive never plays audio. It reads the system media sessions, finds lyrics and draws them in time with the song.
+
+This is a fork of [IAmCosmin-YT/aa-lyrics](https://github.com/IAmCosmin-YT/aa-lyrics), made for listening in Symfonium from an Emby server. It adds an Emby lyrics source, a per-song switch between Emby and online lyrics, a cover panel with playback controls on the car screen, and an "Open lyrics?" prompt on the car display.
 
 ## Two car surfaces
 
-Android Auto runs **one navigation app at a time**, and only navigation-category apps get a raw
-drawing surface. So LyricDrive ships two complementary car experiences:
+Android Auto runs one navigation app at a time. LyricDrive has two kinds of car view:
 
-| | Media-card mirror (`LyricsMirrorMediaService`) | Full-screen lyrics (`LyricsCarAppService`) |
+| | Media-card mirror (`LyricsMirrorMediaService`) | Animated lyrics (`LyricsWeatherCarAppService`, `LyricsCarAppService`) |
 |---|---|---|
-| Runs next to Google Maps / Waze | **Yes** — AA's media card / split-screen rail | No — it occupies the navigation slot |
-| What you see | Current lyric line as the "track title", song · artist as subtitle, album art | Animated karaoke view, fluid gradient, word fill |
-| Controls | Play/pause/skip/seek forwarded to the real player | Tap a line to seek, swipe/pan to browse, action strip |
-| Distribution | Works with Play-Store-style media apps | Navigation category → **sideload + AA developer mode** |
+| Runs next to Google Maps or Waze | Yes, as Android Auto's media card or split-screen rail | Yes in Beside Maps mode. Full screen mode takes the navigation slot. |
+| What you see | The current lyric line as the track title, song and artist as the subtitle, album art | The animated karaoke view with a moving gradient and word fill. Wide screens add the [cover panel](#car-layout). |
+| Controls | Play, pause, skip and seek go to the real player | Tap a line to seek, swipe or pan to browse, the action strips, and the cover panel's previous, play/pause and next buttons |
+| Distribution | Media variant. An adb or APK install works. | Car variant. Android Auto lists it only when the Play Store is the recorded installer. |
 
-**Sideloading limit (media variant):** Android Auto's *Unknown sources* developer setting only unlocks sideloaded
-**media** apps. Car App Library apps (the full-screen view is one) are only listed when installed
-from Google Play — a private internal-testing track works. So with an adb/APK install, use
-**Settings → Android Auto → What Android Auto shows → Media player** (default): Android Auto's own
-player next to Maps, with a live **lyrics card as the album art** (blurred cover, current line with
-a word-by-word fill, next line). Reconnect the phone to the car after switching.
+Android Auto's Unknown sources developer setting only unlocks sideloaded media apps. Android Auto lists a Car App Library app, such as the animated car view, only when Android records the Play Store as its installer. A Google Play testing track does that, and so does `adb install -r -i com.android.vending app-car-debug.apk`, with no need for Play Internal App Sharing. See [Installing the car variant without Google Play](#installing-the-car-variant-without-google-play).
+
+After a plain adb or APK install, choose Settings > Android Auto > Where the lyrics appear > Media player. That mode is Android Auto's own player next to Maps, with a live lyrics card as the album art. The card shows the blurred cover, the current line with a word-by-word fill, and the next line. Reconnect the phone to the car after switching.
+
+## Car layout
+
+On wide car screens, where the lyrics area is more than 1.4 times as wide as it is tall, a cover panel sits to the left of the lyrics. It shows the cover, title and artist, a progress bar with elapsed and total time, previous, play/pause and next buttons, and a `Lyrics: <source>` label that names where the shown lyrics came from. The panel shows whether the car is parked or moving. The setting is Settings > Android Auto > Album cover panel. Upstream called it "Full screen when parked", and the preference field is still `fullScreenWhenParked`.
+
+`LyricsPainter` draws the three buttons on the surface and keeps their rectangles. `LyricsController.onTap` checks those rectangles before the lyric rows and calls `SceneSource.skipToPrevious`, `togglePlayPause` or `skipToNext`. The buttons stay on screen, while the host's action strip hides after a few seconds.
+
+Android Auto shrinks the visible area for a few seconds while its action strips show at the top and on the right. The panel uses `panelArea` instead, which mirrors the visible area's left and bottom margins to the right and top. The panel keeps its size when the strips appear and disappear, and the lyrics still follow the visible area.
 
 ## Driving behaviour
 
-The lyrics stream is treated as glanceable now-playing metadata: auto-scroll, line transitions and
-the word-by-word fill **keep running while the car moves**. LyricDrive does not try to defeat the
-host's driver-distraction rules (template limits, restricted-state handling); instead the
-full-screen view switches to a glanceable layout when vehicle speed > 0.5 m/s:
+LyricDrive treats the lyrics as glanceable now-playing metadata. Auto-scroll, line transitions and the word-by-word fill keep running while the car moves. LyricDrive does not try to get around the host's driver-distraction rules, such as template limits and restricted-state handling.
 
-- only previous / current / next lines are drawn, no blur, maximum contrast;
-- manual browsing (scroll, fling, pan) is disabled and auto-follow is forced back on;
-- tap-to-seek on the visible rows and the action-strip transport controls stay available.
+The car view behaves the same parked or moving. Moving no longer turns off scrolling, flinging or pan mode, no longer tones down the beat pulse or the party effects in the background, and no longer forces auto-follow back on. Only the opt-in Compact layout depends on speed. With Settings > Android Auto > Layout while driving set to Compact, the view switches to the previous, current and next lines above 0.5 m/s, with no blur and maximum contrast. Tap-to-seek and the playback controls stay available.
 
-Speed comes from `CarHardwareManager` (`CAR_SPEED`). If the host doesn't report it, release builds
-assume the car is moving; debug builds assume parked so you can test everything on the DHU.
+Speed comes from `CarHardwareManager` through `CAR_SPEED`. If the host does not report speed, release builds assume the car is moving and debug builds assume it is parked, so you can test everything on the DHU.
 
 ## Architecture
 
 ```
 core/   (pure Kotlin/JVM, unit-tested)
   model/      TrackMetadata, PlaybackSnapshot, Lyrics, LyricLine/Word, LyricsState
-  lrc/        LrcParser — line + enhanced word timing, repeated tags, [offset:]
+  lrc/        LrcParser: line and enhanced word timing, repeated tags, [offset:]
   sync/       PlaybackClock (elapsedRealtime interpolation), LyricsTimeline (O(log n) lookups,
               fractional fill), SyncEngine (frame ticker, boundary-sleeping line flow), LyricsEnergy
   match/      TrackNormalizer (YouTube titles, "- Topic"/VEVO, feat., remaster), MatchScorer
-  domain/     LyricsRepository (cache → sources, negative cache, transient errors not cached),
-              LyricsPipeline (400 ms debounce, flatMapLatest, retry on reconnect + backoff)
-  embedded/   EmbeddedLyricsReader — ID3v2.3/2.4 SYLT/USLT, FLAC Vorbis comments
+  domain/     LyricsSource (authoritative, enabledFor), LyricsRepository (authoritative sources,
+              then the cache, then the other sources; negative cache; transient errors not cached),
+              LyricsPipeline (400 ms debounce, flatMapLatest, re-run when a song's source is
+              switched, retry on reconnect with backoff)
+  embedded/   EmbeddedLyricsReader: ID3v2.3/2.4 SYLT/USLT, FLAC Vorbis comments
 
 app/    (Android)
-  data/media    MediaSessionObserver — MediaSessionManager + OnActiveSessionsChangedListener,
+  data/media    MediaSessionObserver: MediaSessionManager and OnActiveSessionsChangedListener,
                 MediaControllerCompat callbacks, picks the playing session
-  data/remote   LrclibClient (/api/get, /api/search), LrclibLyricsSource
+  data/remote   EmbyLyricsSource, LrclibClient (/api/get, /api/search), LrclibLyricsSource
   data/local    Room cache (LyricsDatabase, RoomLyricsCache)
-  data/embedded MediaStore lookup + core reader
+  data/embedded MediaStore lookup and the core reader
   data/net      ConnectivityObserver
-  domain        NowPlayingSession — single shared state (track, lyrics, timeline, clock, palette)
+  data/settings SettingsRepository: preferences, per-song offsets, onlineLyricsSongs
+  domain        NowPlayingSession: one shared state (track, lyrics, timeline, clock, palette)
   service       LyricsNotificationListener (grants session access), LyricsMirrorMediaService
-  car           CarAppService/Session/Screen, LyricsSurfaceRenderer (Choreographer loop,
-                SpringAnimation/FlingAnimation), LyricsCanvasPainter, DrivingStateMonitor
-  ui            Compose phone UI: FluidBackground, KaraokeText, LyricsScreen, onboarding
+  render        LyricsController (frame logic, SpringAnimation/FlingAnimation scrolling, taps),
+                LyricsPainter (lyrics and cover panel), shared by the phone and the car
+  car           CarAppService/Session/Screen, LyricsSurfaceRenderer (Choreographer loop),
+                DrivingStateMonitor, AndroidAutoComponents, CarLyricsPrompt, CarDiagnostics
+  ui            Compose phone UI: LyricsScreen, SettingsScreen, OnboardingScreen, LyricsCanvas
 ```
 
-**Lyrics priority:** Room cache → word-synced sources: BetterLyrics (`lyrics-api.boidu.dev`, TTML,
-then its KuGou endpoint), Apple Music via Paxsenix (`lyrics.paxsenix.org`; track ID from Apple's
-public iTunes Search API — the source Metrolist uses), Unison (`unison.boidu.dev`, by YouTube
-video ID when the player exposes it), LyricsPlus (configurable) → LRCLIB (`https://lrclib.net/api/get` with title, artist, album,
-duration; then `/api/search` ranked by similarity/duration/sync) → embedded tags (local files).
-Offline lookups show title + artist with an "offline" notice and retry automatically when the
-network comes back.
+### Lyrics priority
 
-**Sync:** `position = last_reported + (elapsedRealtime − last_update) × speed`, evaluated every
-VSync frame (Compose `withFrameMillis`, `Choreographer` on the car surface). Every PlaybackState
-change (seek, pause, buffering, speed) re-bases the clock. Tapping a line sends
-`transportControls.seekTo()` *and* moves the local clock at once, so the UI jumps without waiting
-for the player.
+`LyricsRepository.lyricsFor` asks in this order:
 
-**Visuals:** Palette-API colors from the album art → four drifting radial blobs under a GPU blur
-(`RenderEffect` / `Modifier.blur`, API 31+) and a dark scrim. Drift speed scales with lyric
-density and slows when paused. Active line: bold, full opacity, glow; other lines 85 % scale,
-40–50 % opacity, progressively blurred. The active line is spring-scrolled to the optical center;
-word timing produces a continuous left-to-right fill across wrapped lines.
+1. Authoritative sources, which means Emby. The repository asks them before the Room cache, and a hit ends the search.
+2. The Room cache.
+3. Word-synced sources: BetterLyrics (`lyrics-api.boidu.dev`, TTML, then its KuGou endpoint), Apple Music through Paxsenix (`lyrics.paxsenix.org`, with the track ID from Apple's public iTunes Search API, the same source Metrolist uses), Unison (`unison.boidu.dev`, by YouTube video ID when the player exposes it) and LyricsPlus, whose server is configurable.
+4. LRCLIB, first `https://lrclib.net/api/get` with title, artist, album and duration, then `/api/search` ranked by similarity, duration and sync.
+5. Embedded tags in local files.
 
-**Touch:** rows are ≥ 64 dp with ripple feedback. Dragging the list pauses auto-scroll; it resumes
-4 s after release, or immediately via the "Resume auto-scroll" pill.
+`LyricsSource` has two members for this. A source with `authoritative = true` goes first, as above. `enabledFor(track)` returns false to skip a source for one track. Online sources run only when Emby answers with a miss or cannot be reached. The repository uses a cached Emby copy only while Emby is enabled but unreachable. When Emby answers, its fresh result wins, and when Emby is off for a song the repository skips the cached Emby copy.
+
+When nothing is found, the result depends on what the sources answered. If a source failed with a retryable error and no source answered, the repository returns `Unavailable`. The UI then shows title and artist with an "offline" notice and retries when the network comes back. If one source failed with a retryable error while another answered `Miss`, the repository returns `NotFound` and does not cache it, so the next lookup asks again. Upstream returned `Unavailable` in that case, and the UI showed "offline".
+
+### Emby lookup
+
+`EmbyLyricsSource` reads the server URL and API key from Settings > App > Lyrics sources and sends the key in the `X-Emby-Token` header. It adds `/emby` to the server URL when the URL does not end with it. Emby serves lyrics as Subtitle streams on audio items. The lookup has these steps:
+
+1. Search audio items with `SearchTerm` set to the track title.
+2. Drop results whose title similarity to the query is below 0.6, then let `MatchScorer` pick the best one. The shared scorer alone would accept a different song by the same artist.
+3. Pick the item's lyrics stream: an `lrc` stream if there is one, otherwise the first Subtitle stream.
+4. Fetch `/Items/{id}/{mediaSourceId}/Subtitles/{index}/Stream.lrc`. For an external .lrc file this returns the file unchanged, word timing included.
+5. If that returns nothing, fetch `Stream.js`. Embedded lyrics only convert to this format: `TrackEvents` with start times in 100 ns ticks. The body starts with a UTF-8 BOM, which the source strips before parsing. `EmbyLyricsSource.eventsToRaw` turns timed events into LRC and untimed ones into plain text.
+
+An `IOException` or an HTTP 5xx status is a retryable error, which the repository treats as "Emby unreachable". An HTTP 4xx status or malformed JSON is a miss.
+
+### Per-song source switch
+
+`SettingsRepository.onlineLyricsSongs` holds the normalized track keys (`TrackNormalizer.cacheKey`) of songs the user switched from Emby to online lyrics, stored in the `online_lyrics_songs` preferences file. `EmbyLyricsSource.enabledFor` returns false for those songs. `LyricsPipeline.states(tracks, online, switchedSongs)` combines the current track with that set, so flipping the current song re-runs the lookup. `NowPlayingSession.toggleLyricsSource()` does the flip. The swap button sits in the car's map action strip and in the phone header. Both appear only when an Emby URL and API key are set.
+
+### Sync
+
+The playback position is `position = last_reported + (elapsedRealtime − last_update) × speed`, computed on every VSync frame with Compose `withFrameMillis` on the phone and `Choreographer` on the car surface. Every PlaybackState change, such as a seek, pause, buffering or a speed change, re-bases the clock. Tapping a line calls `transportControls.seekTo()` and moves the local clock at the same time, so the UI jumps without waiting for the player.
+
+### Visuals
+
+The Palette API takes colors from the album art. They become four drifting radial blobs under a GPU blur (`RenderEffect` or `Modifier.blur`, API 31 and later) and a dark scrim. Drift speed scales with lyric density and slows while paused. The active line is bold, fully opaque and glows. Other lines are at 85% scale and 40 to 50% opacity, and progressively blurred. A spring scrolls the active line to the optical center. Word timing gives a continuous left-to-right fill across wrapped lines.
+
+### Touch
+
+Rows are at least 64 dp tall and show ripple feedback. Dragging the list pauses auto-scroll. It resumes 4 s after release, or at once when you tap the "Resume auto-scroll" pill.
 
 ## Duets and backing vocals
 
-- **Voices:** `v1:` / `v2:` / `v1000:` prefixes (enhanced LRC), TTML `ttm:agent` and LyricsPlus
-  singer fields mark who sings. When a song has both singers, singer 1 is aligned left, singer 2
-  right (with its own highlight color) and "together" lines centered.
-- **Backing vocals:** `[bg: …]` lines, TTML `x-bg` spans, LyricsPlus/Paxsenix background syllables
-  and any `(parenthesised)` part of a line become a smaller, subdued sub-line under the main line,
-  animated with its own timing. A line that is entirely in parentheses is drawn in that style.
-- **Overlap:** a line stays lit until its last word (or backing vocal) ends, even after the next
-  line has started, so overlapping duet lines animate together and the view centers on both.
+- Enhanced LRC prefixes `v1:`, `v2:` and `v1000:`, TTML `ttm:agent` and LyricsPlus singer fields mark who sings. When a song has both singers, singer 1 is aligned left, singer 2 is aligned right with its own highlight color, and lines they sing together are centered.
+- Backing vocals come from `[bg: …]` lines, TTML `x-bg` spans, LyricsPlus and Paxsenix background syllables, and any part of a line in parentheses. Each becomes a smaller, subdued sub-line under the main line, animated with its own timing. A line that is entirely in parentheses gets that style too.
+- A line stays lit until its last word or backing vocal ends, even after the next line has started. Overlapping duet lines therefore animate together, and the view centers on both.
 
-## Settings (⚙ in the phone app — applied to the car screen too)
+## Settings
 
-The phone and the car draw with the **same renderer** (`render/`), so every option below looks
-identical on Android Auto. The settings screen has a live preview at the top.
+Open settings with the ⚙ button in the phone app. They apply to the car screen too. The phone and the car draw with the same renderer in `render/`, so every option below looks the same on Android Auto. The settings screen has a live preview at the top.
 
-- **Theme:** Prism (hue-cycling vivid mesh), Pulse (saturated album colors that swell with the
-  vocals), Neon (light bands sweeping across dark), OLED minimal (true black, grey text, no glow),
-  High contrast (black, white text, yellow highlight, no blur), Paper (light background, dark ink
-  text, for bright daylight); Cover blend (default — blurred cover art in slowly rotating discs that blend into
-  each other), album colors (moving / still), blurred album art, Spectrum, Lofi vinyl (grain,
-  vignette, spinning record), Disco (cycling neon, spotlights, pulses on sung words), Black (OLED).
-- **Animation:** every style runs on one kinetic letter engine with its own physics profile:
-  soft per-letter fill, a swell and damped tilt on each syllable's impact, letter-spacing that
-  breathes out while a word is sung, a **hold** state for sustained notes (horizontal stretch,
-  gentle pulse, glow, then a spring back instead of snapping off), multi-syllable crescendo with a
-  wave, and neighbour push that respects left/center/right alignment. Expressive (default,
-  Metrolist-style, strongest), Beautiful ( inspired by the Beautiful Lyrics Spicetify extension:
-  each syllable swells, lifts and glows as a soft gradient sweeps across it, long held notes
-  animate letter by letter, instrumental breaks show three filling dots that breathe and shrink
-  away before the vocals return), Fluid (soft wipe, sung words float up, held notes swell and glow), Karaoke
-  (outlined text, crisp wipe), Bouncing ball, Typewriter (letter by letter), Cinematic (two
-  subtitle lines), Glance & drive, Single line (+ progress bar). Fill fronts are soft gradients on
-  the glyphs — no clipping rectangles.
-- **Highlight color:** Auto (theme), Album opposite (complementary hue), White, Amber, Crimson,
-  Ice blue, Emerald.
-- **Word timing:** Auto (real word timestamps when the source has them — e.g. TTML or enhanced
-  LRC — otherwise estimated), Real only, Off. The header shows which one you're seeing.
-- **Brightness:** Auto (car night signal / phone dark mode), Light sensor (phone sensor: day, dim
-  for tunnels/overcast, night), Always dark, Always bright.
-- **Sync:** audio delay saved per output (Android Auto, Bluetooth, wired, speaker — detected
-  automatically) plus per-song nudges from the sync
-  button on the lyrics screen. Line-synced lyrics get word timing estimated from syllables at a
-  rate measured per song.
-- **Android Auto → Layout while driving:** *Same as phone* (default: every line, blur, word sync,
-  all animations) or *Compact* (previous / current / next only). Drag-to-browse is off while moving.
-- **Android Auto → Full screen when parked:** the cover panel slides in and all lines show when
-  the car is parked; it collapses to the 3-line view as soon as you drive.
+- The themes are Prism (hue-cycling vivid mesh), Pulse (saturated album colors that swell with the vocals), Neon (light bands sweeping across dark), OLED minimal (true black, grey text, no glow), High contrast (black, white text, yellow highlight, no blur), Paper (light background and dark text for bright daylight), Cover blend (the default, blurred cover art in slowly rotating discs that blend into each other), album colors (moving or still), blurred album art, Spectrum, Lofi vinyl (grain, vignette, spinning record), Disco (cycling neon, spotlights, pulses on sung words) and Black (OLED).
+- Every animation style runs on one kinetic letter engine with its own physics profile. Each letter fills softly. Each syllable swells and tilts on impact, with damping. Letter spacing widens while a word is sung. Sustained notes get a hold state: a horizontal stretch, a gentle pulse and glow, then a spring back instead of a snap. Multi-syllable words build up with a wave, and the swell pushes neighbouring text aside while respecting left, center or right alignment. The styles are Expressive (the default, Metrolist-style and the strongest), Beautiful, Fluid (soft wipe, sung words float up, held notes swell and glow), Karaoke (outlined text, crisp wipe), Bouncing ball, Typewriter (letter by letter), Cinematic (two subtitle lines), Glance & drive and Single line with a progress bar. Beautiful is inspired by the Beautiful Lyrics Spicetify extension. Each syllable swells, lifts and glows as a soft gradient sweeps across it, long held notes animate letter by letter, and instrumental breaks show three filling dots that breathe and shrink away before the vocals return. Fill fronts are soft gradients on the glyphs, with no clipping rectangles.
+- The highlight colors are Auto (from the theme), Album opposite (the complementary hue), White, Amber, Crimson, Ice blue and Emerald.
+- Word timing is Auto, Real only or Off. Auto uses real word timestamps when the source has them, for example TTML or enhanced LRC, and estimates them otherwise. The header shows which kind you are seeing.
+- Brightness is Auto (the car night signal or the phone's dark mode), Light sensor (the phone's sensor picks day, dim for tunnels and overcast skies, or night), Always dark or Always bright.
+- Sync keeps an audio delay for each output (Android Auto, Bluetooth, wired, speaker), which LyricDrive detects automatically, plus per-song nudges from the sync button on the lyrics screen. For line-synced lyrics, LyricDrive estimates word timing from syllables at a rate it measures per song.
+- Android Auto > Layout while driving is Same as phone (the default, with every line, blur, word sync and all animations) or Compact (previous, current and next line only). Moving no longer turns off drag-to-browse.
+- Android Auto > Album cover panel shows the [cover panel](#car-layout) on wide car screens, parked or moving.
+- App > Lyrics sources holds the Emby server URL and API key and the LyricsPlus server.
 
-Disco pulses are rate-limited to 3 per second and toned down while moving. Players don't share
-their audio, so Spectrum and Disco follow the lyrics' word onsets, not the actual waveform.
+LyricDrive limits Disco pulses to 3 per second, parked or moving. Players don't share their audio, so Spectrum and Disco follow the word onsets in the lyrics, not the actual waveform.
 
 ## Permissions
 
-- `INTERNET`, `ACCESS_NETWORK_STATE` — LRCLIB.
-- Notification access (`BIND_NOTIFICATION_LISTENER_SERVICE` on the listener service) — this is what
-  lets a normal app read other apps' media sessions.
-- `MEDIA_CONTENT_CONTROL` is declared but is signature/privileged: only a system-image build gets it.
-- `READ_MEDIA_AUDIO` (optional) — embedded lyrics of local files.
-- `androidx.car.app.NAVIGATION_TEMPLATES`, `ACCESS_SURFACE`, `CAR_SPEED` — car surface + speed.
+- `INTERNET` and `ACCESS_NETWORK_STATE`, for Emby and the online lyrics sources.
+- Notification access, through `BIND_NOTIFICATION_LISTENER_SERVICE` on the listener service. This lets a normal app read other apps' media sessions.
+- The manifest declares `MEDIA_CONTENT_CONTROL`, but it is a signature or privileged permission, so only a system-image build gets it.
+- `READ_MEDIA_AUDIO`, optional, for embedded lyrics in local files.
+- `androidx.car.app.NAVIGATION_TEMPLATES`, `ACCESS_SURFACE` and `CAR_SPEED`, for the car surface and vehicle speed.
+- `POST_NOTIFICATIONS`, for the "Open lyrics?" prompt. `MainActivity` requests it on Android 13 and later.
+
+## Crash recovery
+
+`CarDiagnostics.checkPreviousNativeCrash` still records the last native process exit (API 30 and later) in car diagnostics, which the phone's Settings shows. It no longer sets the `pending_crash` recovery flag. The car process also reports foreground importance (100), and after a car crash the recovery screen's safe graphics would reset the user's theme. `CrashReporter`'s launch marker still catches phone UI startup crashes. See [crash-review.md](crash-review.md) for past crash investigations.
 
 ## Build
 
 ```
-./gradlew :core:test          # pure-Kotlin unit tests
-./gradlew :app:assembleDebug  # APK in app/build/outputs/apk/debug/
+./gradlew :core:test                 # pure-Kotlin unit tests
+./gradlew :app:testCarDebugUnitTest  # Robolectric app and render tests
+./gradlew :app:assembleCarDebug      # app/build/outputs/apk/car/debug/app-car-debug.apk
+./gradlew :app:assembleMediaDebug    # media variant
 ```
 
-Requires JDK 17+ and the Android SDK (compileSdk 35). CI runs both on every push.
+To build both flavors in one command, add `--max-workers=1`: their Room schema exports share a folder and collide otherwise (see crash-review.md).
+
+The build needs JDK 17 or later and the Android SDK with compileSdk 35. CI runs these commands and `python3 tools/check_icu_regex.py` on every push.
+
+`gradle.properties` turns on `org.gradle.parallel`, the build cache (`org.gradle.caching`) and the configuration cache (`org.gradle.configuration-cache`), and gives Gradle a 6 GB heap (`-Xmx6g`). Robolectric startup takes most of the app test time, so `app/build.gradle.kts` sets `maxParallelForks = 4` to spread the test classes over four JVMs.
+
+`RepositoryTest` in `core` covers the Emby priority rules and the `NotFound` result when one source fails while another misses. `EmbyEventsTest` in `app` covers the `Stream.js` to LRC conversion.
 
 ## Lyrics in the car
 
-Android Auto reads which app types an APK supports from a static XML, so CI builds two variants of
-the same app (install one):
+Android Auto reads the app types an APK supports from a static XML file, so CI builds two variants of the same app. Install one of them.
 
-| | **car** variant (`LyricDrive-car-N.apk`) | **media** variant (`LyricDrive-media-N.apk`) |
+| | car variant (`LyricDrive-car-N.apk`) | media variant (`LyricDrive-media-N.apk`) |
 |---|---|---|
-| Car screen | Animated lyrics, same renderer as the phone | Android Auto's own player; lyrics card as cover |
-| Beside Google Maps | **Yes** — *Beside Maps* mode registers as a weather app, so Maps keeps navigating and the lyrics get their own split pane (wide screens) | Yes (media card) |
-| Instead of Maps | *Full screen* mode (navigation app) | — |
-| Install | Must come through Google Play (Internal App Sharing is enough) | adb / APK works |
+| Car screen | Animated lyrics with the same renderer as the phone | Android Auto's own player, with the lyrics card as the cover |
+| Beside Google Maps | Yes. Beside Maps mode registers as a weather app, so Maps keeps navigating and the lyrics get their own split pane on wide screens. | Yes, as the media card |
+| Instead of Maps | Full screen mode, as a navigation app | Not available |
+| Install | The Play Store must be the recorded installer: `adb install -i com.android.vending`, the Files app with `set-installer`, or Google Play | adb or APK install works |
 
-The *Beside Maps* trick (weather category + full-bleed `NavigationTemplate` surface) follows
-[MyCar](https://github.com/mstipanov/MyCar) (MIT), which does the same for a screen mirror. Android
-Auto only lists Car App Library apps installed from a trusted source; *Unknown sources* covers
-media, messaging and parked apps only ([Android for Cars: testing](https://developer.android.com/training/cars/testing)).
+The Beside Maps approach, a weather-category app drawing on a full-bleed `NavigationTemplate` surface, follows [MyCar](https://github.com/mstipanov/MyCar) (MIT), which does the same for a screen mirror. Android Auto only lists Car App Library apps from a trusted installer. Unknown sources covers only media, messaging and parked apps ([Android for Cars: testing](https://developer.android.com/training/cars/testing)).
+
+### Modes and car services
+
+`AndroidAutoComponents` enables the car services that match the mode:
+
+| Mode | Enabled services |
+|---|---|
+| Beside Maps | `LyricsWeatherCarAppService` |
+| Full screen | `LyricsCarAppService` and `LyricsWeatherCarAppService` |
+| Media player | `LyricsMirrorMediaService` |
+
+Full screen keeps the weather twin enabled because Android Auto does not show notifications from a navigation-category app that is not navigating, and the "Open lyrics?" prompt goes through the weather twin. Full-screen mode therefore shows two launcher entries, "LyricDrive" and "LyricDrive Full screen".
+
+`AppGraph` applies a mode change only while Android Auto is disconnected, based on `CarConnection.type`. Swapping services while connected killed the car screen with "LyricDrive has encountered an unexpected error". Android Auto reads the services again when it next connects. In full-screen mode, Android Auto restores LyricDrive on the next connection like any last-used navigation app.
+
+### Open-lyrics prompt
+
+`CarLyricsPrompt` posts an "Open lyrics?" notification with a `CarAppExtender`, once per song. It does so only while Android Auto is projecting, music is playing, LyricDrive's car screen is not visible, and the mode is Beside Maps or Full screen. The notification times out after 30 s.
+
+- Yes is a `CarPendingIntent` for the weather twin. In full-screen mode the intent carries `EXTRA_OPEN_FULL_SCREEN`, and that session calls `CarContext.startCarApp` for `LyricsCarAppService`. Whether the host honours that hand-over is not tested yet. If the host refuses, the side panel opens.
+- No is a broadcast to `CarLyricsPrompt.NoReceiver`. After it, the prompt stays quiet until the phone reconnects.
+
+The notification channel has importance LOW on the phone, and `CarAppExtender` raises it to HIGH in the car. The prompt needs `POST_NOTIFICATIONS`, which `MainActivity` requests.
 
 ### Installing the car variant without Google Play
 
-Android Auto lists Car App Library apps only when Android records **Installed by = Play Store**
-and **Requested by = a package installer** (not `com.android.shell`, which `adb install` gives).
-Both can be arranged on your own phone, the same way [KingInstaller](https://github.com/fcaronte/KingInstaller)
-does it:
+Android Auto lists Car App Library apps only when Android records the Play Store as the installer. From a computer, this command does it:
+
+```
+adb install -r -i com.android.vending app/build/outputs/apk/car/debug/app-car-debug.apk
+```
+
+Android Auto then lists the car app without Google Play Internal App Sharing. Install while Android Auto is disconnected. [crash-review.md](crash-review.md) explains why.
+
+Upstream describes a method without `-i`. It sets "Installed by" to the Play Store and "Requested by" to a package installer instead of `com.android.shell`, which a plain `adb install` gives. [KingInstaller](https://github.com/fcaronte/KingInstaller) works the same way:
 
 1. Uninstall LyricDrive if it was installed with `adb install`.
-2. Copy `LyricDrive-car-N.apk` to the phone and install it by tapping it in the Files app
-   ("Requested by" becomes the package installer). Later updates can use LyricDrive → Settings →
-   Android Auto → **Install APK as Play Store**.
-3. Check LyricDrive → Settings → Android Auto. If it still shows ✗, run once from a computer:
+2. Copy `LyricDrive-car-N.apk` to the phone and install it by tapping it in the Files app, which makes the package installer the requester. Later updates can use LyricDrive > Settings > Android Auto > Install APK as Play Store.
+3. Check LyricDrive > Settings > Android Auto. If it still shows ✗, run this once from a computer:
    ```
    adb shell cmd package set-installer dev.lyricdrive com.android.vending
    ```
-   (older Android: `adb shell pm set-installer dev.lyricdrive com.android.vending`). Repeat after
-   each update. Xiaomi/HyperOS blocks this for adb; KingInstaller's root method is the fallback.
-4. Keep **Unknown sources** on in Android Auto's developer settings and reconnect the car.
+   On older Android versions the command is `adb shell pm set-installer dev.lyricdrive com.android.vending`. Repeat it after each update. Xiaomi and HyperOS block this for adb, and KingInstaller's root method is the fallback there.
+4. Keep Unknown sources on in Android Auto's developer settings and reconnect the car.
 
 ### Installing the car variant with Google Play Internal App Sharing
 
-Alternatively, upload `LyricDrive-car-N.apk` at <https://play.google.com/console/internal-app-sharing>
-(add yourself as uploader/tester), enable *Internal app sharing* in the Play Store's settings
-(tap *Play Store version* 7 times under About), uninstall the old copy and install from the link.
+You can also upload `LyricDrive-car-N.apk` at <https://play.google.com/console/internal-app-sharing> and add yourself as uploader and tester. In the Play Store's settings, tap Play Store version 7 times under About, then turn on Internal app sharing. Uninstall the old copy and install from the link.
 
 ### Play Store app bundle (testing tracks)
 
-Play testing tracks (internal / closed) need an **Android App Bundle** signed with your upload key.
-CI builds `LyricDrive-car-N.aab` (artifact `lyricdrive-car-aab-N`, release build, car variant) when
-these repository secrets exist (*Settings → Secrets and variables → Actions*):
+Play testing tracks, internal or closed, need an Android App Bundle signed with your upload key. CI builds `LyricDrive-car-N.aab`, a release build of the car variant in the artifact `lyricdrive-car-aab-N`, when these repository secrets exist under Settings > Secrets and variables > Actions:
 
 | Secret | Value |
 |---|---|
@@ -214,43 +235,40 @@ these repository secrets exist (*Settings → Secrets and variables → Actions*
 | `UPLOAD_KEY_PASSWORD` | key password (same as above for PKCS12) |
 | `UPLOAD_KEY_ALIAS` | `upload` |
 
-Every upload must be signed with the same upload key; keep the `.jks` and password safe. The
-version code is the CI run number, so each run can be uploaded as a new release.
+Sign every upload with the same upload key, and keep the `.jks` file and its password safe. The version code is the CI run number, so you can upload each run as a new release.
 
-In Play Console: create the app → **Testing → Internal testing** → create a release → upload the
-`.aab` → add yourself as a tester → open the opt-in link on the phone and install from the Play
-Store. If Play Console asks, enable **Android Auto** under *Setup → Advanced settings → Form
-factors*.
+In Play Console:
+
+1. Create the app.
+2. Open Testing > Internal testing and create a release.
+3. Upload the `.aab` and add yourself as a tester.
+4. Open the opt-in link on the phone and install from the Play Store.
+
+If Play Console asks, enable Android Auto under Setup > Advanced settings > Form factors.
 
 ## Testing on the Desktop Head Unit (DHU)
 
-1. **Install the DHU:** Android Studio → SDK Manager → SDK Tools → *Android Auto Desktop Head Unit
-   Emulator*. It lands in `$ANDROID_SDK_ROOT/extras/google/auto/`.
-2. **Install the app** on a phone (or a Google-Play emulator image) with Android Auto:
-   `adb install app/build/outputs/apk/debug/app-debug.apk`.
-3. **Grant notification access:** open LyricDrive → *Grant notification access*. On Android 13+
-   sideloaded apps may show the toggle greyed out: *Settings → Apps → LyricDrive → ⋮ → Allow
-   restricted settings*, then toggle it on.
-4. **Enable Android Auto developer mode:** Android Auto settings → tap *Version* 10× → ⋮ →
-   *Developer settings* → enable **Unknown sources** (required for the sideloaded navigation-category
-   app) → ⋮ → **Start head unit server**.
-5. **Connect the DHU:**
+1. Install the DHU from Android Studio > SDK Manager > SDK Tools > Android Auto Desktop Head Unit Emulator. It installs to `$ANDROID_SDK_ROOT/extras/google/auto/`.
+2. Install the car APK on a phone, or a Google Play emulator image, that has Android Auto. Disconnect Android Auto first.
+   ```
+   adb install -r -i com.android.vending app/build/outputs/apk/car/debug/app-car-debug.apk
+   ```
+3. Open LyricDrive and tap Grant notification access. On Android 13 and later, the toggle can be greyed out for sideloaded apps. Open Settings > Apps > LyricDrive > ⋮ > Allow restricted settings, then turn it on.
+4. Turn on Android Auto developer mode. In Android Auto settings, tap Version 10 times, then open ⋮ > Developer settings and enable Unknown sources, which the sideloaded navigation-category app needs. Then open ⋮ > Start head unit server.
+5. Connect the DHU:
    ```
    adb forward tcp:5277 tcp:5277
    cd $ANDROID_SDK_ROOT/extras/google/auto/
    ./desktop-head-unit            # add --usb for a USB-connected phone in accessory mode
    ```
-6. Start music in Spotify / YouTube Music / Metrolist on the phone.
-   - Launcher → **LyricDrive** (full-screen lyrics).
-   - Or choose LyricDrive as the media source and open Maps: the media card shows the live line.
-7. Useful DHU console commands: `day` / `night`, `restrict on` / `restrict off` (simulate driving
-   restrictions), `screenshot out.png`.
-8. `adb logcat -s MediaSessionObserver LyricsSurfaceRenderer` for diagnostics.
+6. Start music on the phone in Symfonium, Spotify, YouTube Music or Metrolist.
+   - Open LyricDrive from the car launcher. In Full screen mode, "LyricDrive Full screen" is the full-screen view.
+   - In Media player mode, choose LyricDrive as the media source and open Maps. The media card shows the live line.
+7. Useful DHU console commands are `day` and `night`, `restrict on` and `restrict off` to simulate driving restrictions, and `screenshot out.png`.
+8. For diagnostics, run `adb logcat -s MediaSessionObserver LyricsSurfaceRenderer`. Add the `LyricDrive/Emby` tag to see Emby lookups.
 
-Real cars and Play-installed Android Auto ignore unknown-source navigation apps unless developer
-mode + unknown sources is enabled on the phone.
+Real cars and Play-installed Android Auto ignore unknown-source navigation apps unless developer mode and Unknown sources are on in Android Auto on the phone.
 
 ## Lyrics data
 
-Lyrics come from [LRCLIB](https://lrclib.net) at runtime and are cached locally on the device. The
-repository contains no lyrics; test fixtures use invented lines.
+LyricDrive fetches lyrics at runtime from the user's Emby server and the online sources above, such as [LRCLIB](https://lrclib.net), and caches them on the device. The repository contains no lyrics, and test fixtures use invented lines.
