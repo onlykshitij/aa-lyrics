@@ -1025,7 +1025,12 @@ class LyricsPainter(private val density: Float) {
 
     private fun drawMessage(canvas: Canvas, frame: Frame, rect: Rect, alpha: Float) {
         val cx = rect.exactCenterX()
-        val cy = rect.exactCenterY()
+        // Center the title + subtitle block on the screen's middle. panelArea ignores the room kept
+        // for the host's buttons, and the block's middle sits between the title's cap height and the line gap.
+        val center = frame.panelArea.exactCenterY()
+        val titleCap = 34f * density * 0.7f
+        val gap = 36f * density
+        val cy = if (frame.subMessage != null) center + (titleCap - gap) / 2f else center + titleCap / 2f
         val width = rect.width() - 2 * sidePadding
         messagePaint.typeface = frame.theme.typeface
         messagePaint.textSize = 34f * density
@@ -1034,7 +1039,7 @@ class LyricsPainter(private val density: Float) {
         frame.subMessage?.let {
             messagePaint.alpha = (170 * alpha * frame.textAlpha).toInt()
             messagePaint.textSize = 19f * density
-            canvas.drawText(ellipsize(it, messagePaint, width), cx, cy + 36f * density, messagePaint)
+            canvas.drawText(ellipsize(it, messagePaint, width), cx, cy + gap, messagePaint)
         }
         messagePaint.typeface = Typeface.create(Typeface.DEFAULT, Typeface.BOLD)
     }

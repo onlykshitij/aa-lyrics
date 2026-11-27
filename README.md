@@ -8,10 +8,11 @@ This is a fork of [IAmCosmin-YT/aa-lyrics](https://github.com/IAmCosmin-YT/aa-ly
 
 - Lyrics come from your Emby server first. Symfonium reads its lyrics from Emby, so the car shows the same text as the phone. Online sources only run when Emby has no lyrics for the song or can't be reached.
 - A swap button on the car screen and in the phone header switches the current song between Emby and online lyrics. LyricDrive remembers the choice per song.
-- On wide car screens a panel shows the cover, title, artist, a progress bar with elapsed and total time, previous, play/pause and next buttons, and which service supplied the lyrics. The lyrics scroll beside it. Android Auto hides its own buttons after a few seconds; these stay on screen.
+- On wide car screens a panel shows the cover, title, artist, a progress bar with elapsed and total time, previous, play/pause and next buttons, and which service supplied the lyrics. The lyrics scroll beside it in the space Android Auto keeps free of its own buttons, so they don't move when those buttons appear. Android Auto hides its buttons after a few seconds; the panel's buttons stay on screen.
 - Manual scrolling and the animated background stay on while the car moves.
 - When a song starts and LyricDrive isn't on the car screen, Android Auto shows an "Open lyrics?" prompt with Yes and No. After No, it stays quiet until the phone reconnects to the car.
 - Changing the Android Auto display mode takes effect at the next connection. Before, it broke the car screen with "LyricDrive has encountered an unexpected error".
+- Adds two line-timed sources after LRCLIB. YouTube Music matches YouTube Music playback exactly through the video ID, and searches for other players. NetEase Cloud Music has a large catalog, strongest for Chinese, Japanese and Korean music.
 - If one lyrics service is down while the others answered, the app reports "No lyrics" for the song. Before, it said the phone was offline.
 
 Tested on a OnePlus 11R with Android 16, Android Auto 18.0, Symfonium 15.1 and Emby 4.10, through the Android Auto Desktop Head Unit. It has not been tried in a car yet, and wireless Android Auto is untested.
@@ -87,7 +88,7 @@ Tap a lyric line to seek to it. Drag to scroll through the lyrics; they follow t
 
 LyricDrive saves lyrics so songs you've played before work without a connection. Settings shows how many songs are cached and can clear them without resetting your preferences or timing adjustments. The cache keeps up to 500 lookups on disk and a small cache in memory.
 
-Sources, in order: your Emby server, then BetterLyrics, Apple Music lyrics through Paxsenix, Unison, LyricsPlus, LRCLIB and lyrics embedded in local files. Online lookups send song details such as the title and artist to these services. Availability and word timing depend on the song and the service. Songs with only line timing can use estimated word timing. The app bundles no lyrics.
+Sources, in order: your Emby server, then BetterLyrics, Apple Music lyrics through Paxsenix, Unison, LyricsPlus, LRCLIB, YouTube Music, NetEase Cloud Music and lyrics embedded in local files. YouTube Music and NetEase use unofficial APIs that can change without notice. Online lookups send song details such as the title and artist to these services. Availability and word timing depend on the song and the service. Songs with only line timing can use estimated word timing. The app bundles no lyrics.
 
 ## Troubleshooting
 

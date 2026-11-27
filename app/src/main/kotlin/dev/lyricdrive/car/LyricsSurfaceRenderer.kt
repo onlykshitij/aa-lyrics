@@ -33,6 +33,8 @@ class LyricsSurfaceRenderer(
     private var width = 0
     private var height = 0
     private var visibleArea = Rect()
+    /** Area the host keeps clear of its buttons whether or not they show; empty until reported. */
+    private var stableArea = Rect()
     private var controller: LyricsController? = null
 
     private val choreographer = Choreographer.getInstance()
@@ -74,7 +76,10 @@ class LyricsSurfaceRenderer(
             visibleArea = Rect(area)
         }
 
-        override fun onStableAreaChanged(area: Rect) = Unit
+        override fun onStableAreaChanged(area: Rect) {
+            Log.d(TAG, "stable area $area")
+            stableArea = Rect(area)
+        }
 
         override fun onSurfaceDestroyed(container: SurfaceContainer) {
             Log.d(TAG, "surface destroyed after $frameCount frames")
@@ -144,7 +149,9 @@ class LyricsSurfaceRenderer(
             return
         }
         try {
-            controller.draw(canvas, width, height, visibleArea, frameTimeNanos)
+            // The visible area shrinks for a few seconds whenever the host's buttons show; laying out in
+            // the stable area keeps the lyrics from jumping and still keeps them clear of the buttons.
+            controller.draw(canvas, width, height, stableArea.takeUnless { it.isEmpty } ?: visibleArea, frameTimeNanos)
             if (!firstFrameMarked) {
                 firstFrameMarked = true
                 CarDiagnostics.mark(carContext, CarDiagnostics.Step.FRAME)

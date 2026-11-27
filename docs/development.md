@@ -27,7 +27,7 @@ On wide car screens, where the lyrics area is more than 1.4 times as wide as it 
 
 `LyricsPainter` draws the three buttons on the surface and keeps their rectangles. `LyricsController.onTap` checks those rectangles before the lyric rows and calls `SceneSource.skipToPrevious`, `togglePlayPause` or `skipToNext`. The buttons stay on screen, while the host's action strip hides after a few seconds.
 
-Android Auto shrinks the visible area for a few seconds while its action strips show at the top and on the right. The panel uses `panelArea` instead, which mirrors the visible area's left and bottom margins to the right and top. The panel keeps its size when the strips appear and disappear, and the lyrics still follow the visible area.
+Android Auto shrinks the visible area for a few seconds while its action strips show at the top and on the right. The panel uses `panelArea` instead, which mirrors the visible area's left and bottom margins to the right and top. The panel keeps its size when the strips appear and disappear. The lyrics use the stable area from `SurfaceCallback.onStableAreaChanged` instead of the visible area. The host keeps the stable area clear of its strips whether or not they show, so the lyrics neither jump nor sit under the buttons; before the host reports it, the visible area is used. On the Desktop Head Unit with a 770x480 surface the stable area is (12, 88) to (682, 468), while the visible area switches between that and (12, 12) to (758, 468). The "Searching" and "No lyrics found" messages are centered vertically on `panelArea`, so they line up with the middle of the cover panel and not with the stable area, whose top is lower.
 
 ## Driving behaviour
 
@@ -77,7 +77,11 @@ app/    (Android)
 2. The Room cache.
 3. Word-synced sources: BetterLyrics (`lyrics-api.boidu.dev`, TTML, then its KuGou endpoint), Apple Music through Paxsenix (`lyrics.paxsenix.org`, with the track ID from Apple's public iTunes Search API, the same source Metrolist uses), Unison (`unison.boidu.dev`, by YouTube video ID when the player exposes it) and LyricsPlus, whose server is configurable.
 4. LRCLIB, first `https://lrclib.net/api/get` with title, artist, album and duration, then `/api/search` ranked by similarity, duration and sync.
-5. Embedded tags in local files.
+5. YouTube Music (`YouTubeMusicSource`), through the unofficial InnerTube API at `music.youtube.com/youtubei/v1`. It uses the player's YouTube video ID when there is one, else a song search with the web client. The `next` call gives the lyrics tab's browse ID, and a `browse` call with the `ANDROID_MUSIC` client returns `timedLyricsModel` lines. The web client gets untimed lyrics only. A "♪" line becomes an empty LRC line, which the timeline treats as an instrumental break.
+6. NetEase Cloud Music (`NetEaseSource`), through the unofficial `music.163.com/api/search/get` and `/api/song/lyric` endpoints with a `Referer` header. NetEase puts credits on timed lines with Chinese labels (作词 lyricist, 作曲 composer, 制作人 producer), even for Western songs, so lines whose label before the colon contains CJK characters are dropped. A "no lyrics" or "pure music" answer counts as a miss, so later sources still run.
+7. Embedded tags in local files.
+
+Both new sources rank search results with `rank()`, which adds a title check (similarity of at least 0.6) to `MatchScorer`. The scorer alone accepts a different song by the same artist when that song has lyrics. `NetEaseYouTubeMusicTest` covers the parsers and the ranking with invented lyrics.
 
 `LyricsSource` has two members for this. A source with `authoritative = true` goes first, as above. `enabledFor(track)` returns false to skip a source for one track. Online sources run only when Emby answers with a miss or cannot be reached. The repository uses a cached Emby copy only while Emby is enabled but unreachable. When Emby answers, its fresh result wins, and when Emby is off for a song the repository skips the cached Emby copy.
 

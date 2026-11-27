@@ -17,8 +17,10 @@ import dev.lyricdrive.data.remote.BetterLyricsSource
 import dev.lyricdrive.data.remote.EmbyLyricsSource
 import dev.lyricdrive.data.remote.LrclibClient
 import dev.lyricdrive.data.remote.LyricsPlusSource
+import dev.lyricdrive.data.remote.NetEaseSource
 import dev.lyricdrive.data.remote.PaxsenixSource
 import dev.lyricdrive.data.remote.UnisonSource
+import dev.lyricdrive.data.remote.YouTubeMusicSource
 import dev.lyricdrive.data.remote.LrclibLyricsSource
 import dev.lyricdrive.data.sensors.AmbientLightMonitor
 import dev.lyricdrive.data.settings.SettingsRepository
@@ -75,7 +77,7 @@ class AppGraph(app: Application) {
     private val repository = LyricsRepository(
         cache = lyricsCache,
         // Priority: cache (inside the repository) → word-synced sources (BetterLyrics, Apple Music via
-        // Paxsenix, Unison, LyricsPlus) → LRCLIB → embedded tags. A line-synced hit keeps looking
+        // Paxsenix, Unison, LyricsPlus) → LRCLIB → YouTube Music → NetEase → embedded tags. A line-synced hit keeps looking
         // for word timing; cached line-only songs are re-checked every few days.
         // Emby (what Symfonium shows) is authoritative: asked before the cache, and its hit wins.
         sources = listOf(
@@ -90,6 +92,8 @@ class AppGraph(app: Application) {
             UnisonSource(userAgent),
             LyricsPlusSource(userAgent) { settings.settings.value.lyricsPlusServer },
             LrclibLyricsSource(LrclibClient(userAgent)),
+            YouTubeMusicSource(userAgent),
+            NetEaseSource(userAgent),
             EmbeddedLyricsSource(app),
         ),
     )

@@ -21,12 +21,26 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 /** Shared GET helper: body on 200, null on 4xx, throws on network errors / 5xx. */
-internal fun httpGet(url: String, userAgent: String, timeoutMs: Int = 10_000): String? {
+internal fun httpGet(url: String, userAgent: String, timeoutMs: Int = 10_000, headers: Map<String, String> = emptyMap()): String? =
+    httpRequest(url, userAgent, timeoutMs, headers, jsonBody = null)
+
+/** Shared JSON POST helper, same result contract as [httpGet]. */
+internal fun httpPostJson(url: String, jsonBody: String, userAgent: String, headers: Map<String, String> = emptyMap()): String? =
+    httpRequest(url, userAgent, 10_000, headers, jsonBody)
+
+private fun httpRequest(url: String, userAgent: String, timeoutMs: Int, headers: Map<String, String>, jsonBody: String?): String? {
     val connection = (URL(url).openConnection() as HttpURLConnection).apply {
         connectTimeout = 6_000
         readTimeout = timeoutMs
         setRequestProperty("User-Agent", userAgent)
         setRequestProperty("Accept", "application/json")
+        headers.forEach { (k, v) -> setRequestProperty(k, v) }
+        if (jsonBody != null) {
+            requestMethod = "POST"
+            doOutput = true
+            setRequestProperty("Content-Type", "application/json")
+            outputStream.use { it.write(jsonBody.toByteArray()) }
+        }
     }
     try {
         return when (val code = connection.responseCode) {
