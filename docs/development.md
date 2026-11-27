@@ -226,16 +226,16 @@ You can also upload `LyricDrive-car-N.apk` at <https://play.google.com/console/i
 
 ### Play Store app bundle (testing tracks)
 
-Play testing tracks, internal or closed, need an Android App Bundle signed with your upload key. CI builds `LyricDrive-car-N.aab`, a release build of the car variant in the artifact `lyricdrive-car-aab-N`, when these repository secrets exist under Settings > Secrets and variables > Actions:
+In this fork the same key signs the published APKs. When the secrets below exist, CI builds release APKs of both variants, signs them with the key and publishes them; pull requests can't read secrets and get debug builds. Play testing tracks, internal or closed, need an Android App Bundle signed with an upload key. CI also builds `LyricDrive-car-N.aab`, a release build of the car variant in the artifact `lyricdrive-car-aab-N`. The secrets live under Settings > Secrets and variables > Actions:
 
 | Secret | Value |
 |---|---|
 | `UPLOAD_KEYSTORE_BASE64` | the upload keystore (`.jks`), base64-encoded on one line |
 | `UPLOAD_KEYSTORE_PASSWORD` | keystore password |
 | `UPLOAD_KEY_PASSWORD` | key password (same as above for PKCS12) |
-| `UPLOAD_KEY_ALIAS` | `upload` |
+| `UPLOAD_KEY_ALIAS` | the key alias (`lyricdrive` in this fork) |
 
-Sign every upload with the same upload key, and keep the `.jks` file and its password safe. The version code is the CI run number, so you can upload each run as a new release.
+Sign every build with the same key, and keep the `.jks` file and its password safe. A build signed with another key can't update an installed app without an uninstall, which clears its settings. The version code is the CI run number, so you can upload each run as a new release.
 
 In Play Console:
 

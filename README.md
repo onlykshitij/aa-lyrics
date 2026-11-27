@@ -18,25 +18,25 @@ Tested on a OnePlus 11R with Android 16, Android Auto 18.0, Symfonium 15.1 and E
 
 ## Install
 
-There are no prebuilt APKs for this fork. The download links in the upstream repository install upstream's version, without these changes.
+Each push to this fork's default branch publishes a release with signed APKs. Download `LyricDrive-car.apk` from the [latest release](https://github.com/onlykshitij/aa-lyrics/releases/latest). The download links in the upstream repository install upstream's version, without these changes.
 
-1. Build the car variant. You need JDK 17 or newer and Android SDK 35.
+1. Connect the phone to a computer with USB debugging on. Disconnect it from Android Auto first. Installing while Android Auto is connected can make Android Auto restart LyricDrive in a loop that crashes it; restarting Android Auto clears that.
 
-   ```sh
-   ./gradlew :app:assembleCarDebug
-   ```
+2. If another LyricDrive is installed, such as upstream's or one you built yourself, uninstall it. Android only updates an app with a build signed by the same key, and uninstalling clears LyricDrive's settings.
 
-2. Connect the phone with USB debugging on. Disconnect it from Android Auto first. Installing while Android Auto is connected can make Android Auto restart LyricDrive in a loop that crashes it; restarting Android Auto clears that.
-
-3. Install with the Play Store recorded as the installer. Android Auto only lists car apps that came from a trusted store, and its Unknown sources switch doesn't change that.
+3. Install with the Play Store recorded as the installer. Android Auto only lists car apps that came from a trusted store, and its Unknown sources switch doesn't change that. Opening the APK on the phone installs it, but Android Auto won't list it.
 
    ```sh
-   adb install -r -i com.android.vending app/build/outputs/apk/car/debug/app-car-debug.apk
+   adb install -r -i com.android.vending LyricDrive-car.apk
    ```
 
    On OnePlus phones an "Installing" screen with a Close button appears. Leave it alone. Close cancels the install.
 
 4. Turn on Android Auto developer mode: in Android Auto's settings, tap Version ten times. Then open the menu, choose Developer settings and switch on Unknown sources.
+
+Later releases install over the first one with the same `adb install` command and keep your settings.
+
+To build it yourself, see [For developers](#for-developers). Your build is signed with your own key, so it can't update a release build, and the other way round.
 
 ## First launch
 
@@ -114,6 +114,13 @@ python3 tools/check_icu_regex.py  # needs the native ICU runtime
 ```
 
 Build both flavors with `--max-workers=1`. Both export Room schemas to the same folder, and two exports at once fail with `Empty schema file`. One flavor alone builds fine without the flag.
+
+A release build is signed when `UPLOAD_KEYSTORE_FILE`, `UPLOAD_KEYSTORE_PASSWORD`, `UPLOAD_KEY_ALIAS` and `UPLOAD_KEY_PASSWORD` are set in the environment. CI reads them from repository secrets of the same names, with the keystore base64-encoded in `UPLOAD_KEYSTORE_BASE64`.
+
+```sh
+set -a; . /path/to/release.env; set +a
+./gradlew :app:assembleCarRelease
+```
 
 `gradle.properties` turns on parallel builds, the build cache and the configuration cache. With the Gradle daemon running, rebuilding the APK after a small change takes a few seconds. The Robolectric UI tests take about four and a half minutes.
 
