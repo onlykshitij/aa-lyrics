@@ -119,7 +119,7 @@
             android:name=".car.LyricsCarAppService"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher"
+            android:icon="@mipmap/ic_launcher_full"
             android:label="@string/car_app_label"
             tools:ignore="ExportedService">
             <intent-filter>
