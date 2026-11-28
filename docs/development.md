@@ -15,9 +15,9 @@ Android Auto runs one navigation app at a time. LyricDrive has two kinds of car 
 | Runs next to Google Maps or Waze | Yes, as Android Auto's media card or split-screen rail | Yes in Beside Maps mode. Full screen mode takes the navigation slot. |
 | What you see | The current lyric line as the track title, song and artist as the subtitle, album art | The animated karaoke view with a moving gradient and word fill. Wide screens add the [cover panel](#car-layout). |
 | Controls | Play, pause, skip and seek go to the real player | Tap a line to seek, swipe or pan to browse, the action strips, and the cover panel's previous, play/pause and next buttons |
-| Distribution | Media variant. An adb or APK install works. | Car variant. Android Auto lists it only when the Play Store is the recorded installer. |
+| Distribution | Media variant. An adb or APK install works. | Car variant. In a car, Android Auto lists it only when the Play Store is the recorded installer and adb didn't request the install. |
 
-Android Auto's Unknown sources developer setting only unlocks sideloaded media apps. Android Auto lists a Car App Library app, such as the animated car view, only when Android records the Play Store as its installer. A Google Play testing track does that, and so does `adb install -r -i com.android.vending app-car-debug.apk`, with no need for Play Internal App Sharing. See [Installing the car variant without Google Play](#installing-the-car-variant-without-google-play).
+Android Auto's Unknown sources developer setting only unlocks sideloaded media apps. In a car, Android Auto lists a Car App Library app, such as the animated car view, only when Android records the Play Store as "Installed by" and something other than the adb shell as "Requested by". A Google Play testing track does that, and so does opening the package installer from adb. See [Installing the car variant without Google Play](#installing-the-car-variant-without-google-play). The Desktop Head Unit accepts the shell as "Requested by", so `adb install -i com.android.vending` passes there and fails in a car.
 
 After a plain adb or APK install, choose Settings > Android Auto > Where the lyrics appear > Media player. That mode is Android Auto's own player next to Maps, with a live lyrics card as the album art. The card shows the blurred cover, the current line with a word-by-word fill, and the next line. Reconnect the phone to the car after switching.
 
@@ -176,7 +176,7 @@ Android Auto reads the app types an APK supports from a static XML file, so CI b
 | Car screen | Animated lyrics with the same renderer as the phone | Android Auto's own player, with the lyrics card as the cover |
 | Beside Google Maps | Yes. Beside Maps mode registers as a weather app, so Maps keeps navigating and the lyrics get their own split pane on wide screens. | Yes, as the media card |
 | Instead of Maps | Full screen mode, as a navigation app | Not available |
-| Install | The Play Store must be the recorded installer: `adb install -i com.android.vending`, the Files app with `set-installer`, or Google Play | adb or APK install works |
+| Install | The package installer opened from adb with the Play Store as installer, or Google Play | adb or APK install works |
 
 The Beside Maps approach, a weather-category app drawing on a full-bleed `NavigationTemplate` surface, follows [MyCar](https://github.com/mstipanov/MyCar) (MIT), which does the same for a screen mirror. Android Auto only lists Car App Library apps from a trusted installer. Unknown sources covers only media, messaging and parked apps ([Android for Cars: testing](https://developer.android.com/training/cars/testing)).
 
@@ -208,24 +208,29 @@ The notification channel has importance LOW on the phone, and `CarAppExtender` r
 
 ### Installing the car variant without Google Play
 
-Android Auto lists Car App Library apps only when Android records the Play Store as the installer. From a computer, this command does it:
+Android records two fields for each install, both shown on LyricDrive's Settings > Android Auto card. "Installed by" (`installingPackageName`) is the app that did the install. "Requested by" (`initiatingPackageName`) is the app that asked for it. In a car, Android Auto lists the car variant only when "Installed by" is the Play Store and "Requested by" isn't the adb shell (`com.android.shell`). `InstallSource.androidAutoReady` encodes that rule for the card.
 
+`adb install -r -i com.android.vending` sets "Installed by" and leaves the shell as "Requested by". The Desktop Head Unit accepted that, so development testing passed. On the first drive in a car (USB, head-unit protocol 1.5), Android Auto never listed or bound LyricDrive and dropped its "Open lyrics?" notifications, across four connections. Google's [testing guide](https://developer.android.com/training/cars/testing) says Unknown sources doesn't apply to Car App Library apps in real vehicles.
+
+The fix is to open the system package installer from adb and ask it to record the Play Store. The installer accepts that request from adb because the shell may install apps. [UnknownAuto](https://github.com/GitMag/UnknownAuto) does the same through Shizuku. In bash or zsh:
+
+```sh
+adb push app/build/outputs/apk/car/release/app-car-release.apk /sdcard/Download/LyricDrive-car.apk
+ID=$(adb shell content query --uri content://media/external/file --projection _id --where "_display_name=\'LyricDrive-car.apk\'" | sed -n 's/.*_id=\([0-9]*\).*/\1/p')
+adb shell am start -a android.intent.action.INSTALL_PACKAGE -p com.google.android.packageinstaller \
+  -d content://media/external/file/$ID -t application/vnd.android.package-archive --grant-read-uri-permission \
+  --ez android.intent.extra.NOT_UNKNOWN_SOURCE true --es android.intent.extra.INSTALLER_PACKAGE_NAME com.android.vending
+adb shell rm /sdcard/Download/LyricDrive-car.apk   # after tapping Install or Update on the phone
 ```
-adb install -r -i com.android.vending app/build/outputs/apk/car/debug/app-car-debug.apk
-```
 
-Android Auto then lists the car app without Google Play Internal App Sharing. Install while Android Auto is disconnected. [crash-review.md](crash-review.md) explains why.
+An `adb push`ed file appears in `content://media/external/file` but not always in `media/external/downloads`, so the lookup uses the first. On a OnePlus 11R with Android 16, the result was "Installed by" `com.android.vending`, "Requested by" `com.google.android.packageinstaller` and originating package `com.android.shell`. An update this way keeps LyricDrive's settings. Whether Android Auto in a car accepts this record is not yet confirmed. Install while Android Auto is disconnected. [crash-review.md](crash-review.md) explains why.
 
-Upstream describes a method without `-i`. It sets "Installed by" to the Play Store and "Requested by" to a package installer instead of `com.android.shell`, which a plain `adb install` gives. [KingInstaller](https://github.com/fcaronte/KingInstaller) works the same way:
+Methods that didn't work on that phone:
 
-1. Uninstall LyricDrive if it was installed with `adb install`.
-2. Copy `LyricDrive-car-N.apk` to the phone and install it by tapping it in the Files app, which makes the package installer the requester. Later updates can use LyricDrive > Settings > Android Auto > Install APK as Play Store.
-3. Check LyricDrive > Settings > Android Auto. If it still shows ✗, run this once from a computer:
-   ```
-   adb shell cmd package set-installer dev.lyricdrive com.android.vending
-   ```
-   On older Android versions the command is `adb shell pm set-installer dev.lyricdrive com.android.vending`. Repeat it after each update. Xiaomi and HyperOS block this for adb, and KingInstaller's root method is the fallback there.
-4. Keep Unknown sources on in Android Auto's developer settings and reconnect the car.
+- `adb shell cmd package set-installer dev.lyricdrive com.android.vending`, which upstream's steps use, fails with "Caller does not have same cert as new installer package". Xiaomi and HyperOS block it too.
+- LyricDrive > Settings > Android Auto > Install APK as Play Store opens the package installer from LyricDrive. The installer ignores the Play Store request from a regular app and records itself as "Installed by". It does replace the shell as "Requested by".
+
+UnknownAuto reports that Android 14 and older refuse an install the shell starts this way, and it works around that from Shizuku. [KingInstaller](https://github.com/fcaronte/KingInstaller) has a root method.
 
 ### Installing the car variant with Google Play Internal App Sharing
 
@@ -256,7 +261,7 @@ If Play Console asks, enable Android Auto under Setup > Advanced settings > Form
 ## Testing on the Desktop Head Unit (DHU)
 
 1. Install the DHU from Android Studio > SDK Manager > SDK Tools > Android Auto Desktop Head Unit Emulator. It installs to `$ANDROID_SDK_ROOT/extras/google/auto/`.
-2. Install the car APK on a phone, or a Google Play emulator image, that has Android Auto. Disconnect Android Auto first.
+2. Install the car APK on a phone, or a Google Play emulator image, that has Android Auto. Disconnect Android Auto first. This command is enough for the DHU, but a car then hides the app. For a phone you also drive with, install as in [Installing the car variant without Google Play](#installing-the-car-variant-without-google-play).
    ```
    adb install -r -i com.android.vending app/build/outputs/apk/car/debug/app-car-debug.apk
    ```
@@ -274,7 +279,7 @@ If Play Console asks, enable Android Auto under Setup > Advanced settings > Form
 7. Useful DHU console commands are `day` and `night`, `restrict on` and `restrict off` to simulate driving restrictions, and `screenshot out.png`.
 8. For diagnostics, run `adb logcat -s MediaSessionObserver LyricsSurfaceRenderer`. Add the `LyricDrive/Emby` tag to see Emby lookups.
 
-Real cars and Play-installed Android Auto ignore unknown-source navigation apps unless developer mode and Unknown sources are on in Android Auto on the phone.
+A car checks the install record more strictly than the DHU. It hid an app installed with `adb install -i com.android.vending`, with developer mode and Unknown sources on. A working DHU test doesn't prove that a car will list the app.
 
 ## Lyrics data
 

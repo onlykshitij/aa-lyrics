@@ -119,9 +119,13 @@ jobs:
           cat > release-notes.md <<'NOTES'
           Car and media APKs, signed with this fork's release key. Both need Android 10 or newer.
 
-          The car variant draws the scrolling lyrics screen in Android Auto. Android Auto only lists it when the Play Store is recorded as the installer, so install it from a computer with USB debugging on, with the phone disconnected from Android Auto:
+          The car variant draws the scrolling lyrics screen in Android Auto. In a car, Android Auto only lists it when Android records the Play Store as "Installed by" and something other than adb as "Requested by". `adb install -i com.android.vending` only satisfies the Desktop Head Unit. With USB debugging on and the phone disconnected from Android Auto, run these in bash or zsh, then tap Install on the phone:
 
-              adb install -r -i com.android.vending LyricDrive-car.apk
+              adb push LyricDrive-car.apk /sdcard/Download/
+              ID=$(adb shell content query --uri content://media/external/file --projection _id --where "_display_name=\'LyricDrive-car.apk\'" | sed -n 's/.*_id=\([0-9]*\).*/\1/p')
+              adb shell am start -a android.intent.action.INSTALL_PACKAGE -p com.google.android.packageinstaller -d content://media/external/file/$ID -t application/vnd.android.package-archive --grant-read-uri-permission --ez android.intent.extra.NOT_UNKNOWN_SOURCE true --es android.intent.extra.INSTALLER_PACKAGE_NAME com.android.vending
+
+          After the install, delete the copy with `adb shell rm /sdcard/Download/LyricDrive-car.apk`. LyricDrive's Settings > Android Auto card shows whether the install record is right.
 
           The media variant shows the current line in Android Auto's own player and installs by opening the APK.
 

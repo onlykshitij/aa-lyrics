@@ -15,7 +15,7 @@ This is a fork of [IAmCosmin-YT/aa-lyrics](https://github.com/IAmCosmin-YT/aa-ly
 - Adds two line-timed sources after LRCLIB. YouTube Music matches YouTube Music playback exactly through the video ID, and searches for other players. NetEase Cloud Music has a large catalog, strongest for Chinese, Japanese and Korean music.
 - If one lyrics service is down while the others answered, the app reports "No lyrics" for the song. Before, it said the phone was offline.
 
-Tested on a OnePlus 11R with Android 16, Android Auto 18.0, Symfonium 15.1 and Emby 4.10, through the Android Auto Desktop Head Unit. It has not been tried in a car yet, and wireless Android Auto is untested.
+Tested on a OnePlus 11R with Android 16, Android Auto 18.0, Symfonium 15.1 and Emby 4.10, through the Android Auto Desktop Head Unit. On the first drive in a car, Android Auto hid LyricDrive because it had been installed with `adb install -i com.android.vending`. The install steps below give the install record a car expects, but they haven't been tried in a car yet. Wireless Android Auto is untested.
 
 ## Install
 
@@ -25,17 +25,25 @@ Each push to this fork's default branch publishes a release with signed APKs. Do
 
 2. If another LyricDrive is installed, such as upstream's or one you built yourself, uninstall it. Android only updates an app with a build signed by the same key, and uninstalling clears LyricDrive's settings.
 
-3. Install with the Play Store recorded as the installer. Android Auto only lists car apps that came from a trusted store, and its Unknown sources switch doesn't change that. Opening the APK on the phone installs it, but Android Auto won't list it.
+3. Install through the phone's package installer, opened from adb. In a car, Android Auto lists LyricDrive only when Android records the Play Store as "Installed by" and something other than adb as "Requested by". Android Auto's Unknown sources switch doesn't change that. `adb install` records adb as the requester, even with `-i com.android.vending`. The Desktop Head Unit still shows the app, but a car hides it and drops its "Open lyrics?" prompt. Opening the APK on the phone records the package installer as "Installed by", which isn't enough either.
+
+   In bash or zsh, from the folder with the APK:
 
    ```sh
-   adb install -r -i com.android.vending LyricDrive-car.apk
+   adb push LyricDrive-car.apk /sdcard/Download/
+   ID=$(adb shell content query --uri content://media/external/file --projection _id --where "_display_name=\'LyricDrive-car.apk\'" | sed -n 's/.*_id=\([0-9]*\).*/\1/p')
+   adb shell am start -a android.intent.action.INSTALL_PACKAGE -p com.google.android.packageinstaller \
+     -d content://media/external/file/$ID -t application/vnd.android.package-archive --grant-read-uri-permission \
+     --ez android.intent.extra.NOT_UNKNOWN_SOURCE true --es android.intent.extra.INSTALLER_PACKAGE_NAME com.android.vending
    ```
 
-   On OnePlus phones an "Installing" screen with a Close button appears. Leave it alone. Close cancels the install.
+   Unlock the phone and tap Install. The installer records the Play Store because adb, which may install apps, asked for it. Then delete the copy with `adb shell rm /sdcard/Download/LyricDrive-car.apk`, so the next lookup finds only one file.
+
+   In LyricDrive, Settings > Android Auto should now say "Android Auto will list LyricDrive". If your phone's package installer has another name, put it in place of `com.google.android.packageinstaller`. `adb shell pm list packages installer` lists the candidates.
 
 4. Turn on Android Auto developer mode: in Android Auto's settings, tap Version ten times. Then open the menu, choose Developer settings and switch on Unknown sources.
 
-Later releases install over the first one with the same `adb install` command and keep your settings.
+Later releases install over the first one with the same commands and keep your settings. The installer then asks to Update rather than Install.
 
 To build it yourself, see [For developers](#for-developers). Your build is signed with your own key, so it can't update a release build, and the other way round.
 
@@ -103,7 +111,7 @@ Sources, in order: your Emby server, then BetterLyrics, Apple Music lyrics throu
 | "Open lyrics?" never appears in the car | LyricDrive is allowed to post notifications. In full-screen mode, the "LyricDrive" entry must stay installed; hiding its icon is fine. |
 | Car screen shows "LyricDrive has encountered an unexpected error" | Close it and reconnect. If it happens right after an update, force-stop Android Auto and reconnect. |
 | App closes on launch | Long-press the LyricDrive icon and choose Recovery to share the report. Open with safe graphics also switches your theme to high contrast, the animation to Glance and word highlighting off. |
-| Car variant missing in Android Auto | It must be installed with `adb install -i com.android.vending` or through Play. Unknown sources alone doesn't unlock car apps. |
+| Car variant missing in Android Auto, or no "Open lyrics?" prompt in the car | LyricDrive's Settings > Android Auto must say Android Auto will list it. If "Requested by" shows `com.android.shell`, reinstall with the commands under [Install](#install). The Desktop Head Unit lists the app either way, so only a car shows this problem. |
 | Changed the car display mode | Reconnect Android Auto. |
 
 ## For developers
