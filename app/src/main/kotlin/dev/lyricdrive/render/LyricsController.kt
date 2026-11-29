@@ -160,9 +160,11 @@ class LyricsController(
 
         // Scroll.
         // Android Auto shrinks the visible area for a few seconds while its buttons show (top and right).
-        // The cover panel sits on the left, clear of them, so it uses the surface with the same margins
-        // on every side instead of jumping smaller and back.
-        val panelArea = Rect(lyricsArea.left, (height - lyricsArea.bottom).coerceIn(0, lyricsArea.bottom), (width - lyricsArea.left).coerceAtLeast(lyricsArea.right), lyricsArea.bottom)
+        // The cover panel and the lyrics beside it use a fixed area instead: the stable area's left, and the
+        // host's bottom margin on the other sides, which is where the visible area ends once the buttons hide.
+        // The left can be far larger (Android Auto's media card), so it doesn't set the right margin.
+        val edge = (height - lyricsArea.bottom).coerceIn(0, lyricsArea.bottom)
+        val panelArea = Rect(lyricsArea.left, edge, (width - edge).coerceAtLeast(lyricsArea.right), lyricsArea.bottom)
         val contentRect = painter.contentRect(lyricsArea, expanded = expansion >= 0.5f, panelArea)
         lastContentRect = contentRect
         lastTextSize = 30f * density * textScale

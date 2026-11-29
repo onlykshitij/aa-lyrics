@@ -186,9 +186,13 @@ class LyricsPainter(private val density: Float) {
         return LayoutSet(paint, backingPaint, rows, tops, heights).also { layoutCache[key] = it }
     }
 
-    /** Where lyrics go: full area, or right of the cover panel when expanded. */
+    /**
+     * Where lyrics go: full area, or right of the cover panel when expanded. Beside the panel they fill the rest
+     * of [panelArea], so the current line is centered with the cover and long lines use the room the host keeps
+     * for its buttons; those hide after a few seconds.
+     */
     fun contentRect(area: Rect, expanded: Boolean, panelArea: Rect = area): Rect =
-        if (!expanded) area else Rect(panelArea.left + panelWidth(panelArea).toInt(), area.top, area.right, area.bottom)
+        if (!expanded) area else Rect(panelArea.left + panelWidth(panelArea).toInt(), panelArea.top, panelArea.right, panelArea.bottom)
 
     private val panelPad = 12f * density
 
