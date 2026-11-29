@@ -28,6 +28,13 @@
     <!-- The "Open lyrics?" prompt on the car screen is a notification. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- Library in the car: browse the followed player's media browser service, as Android Auto does. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.browse.MediaBrowserService" />
+        </intent>
+    </queries>
+
     <application
         android:name=".LyricDriveApp"
         android:allowBackup="true"

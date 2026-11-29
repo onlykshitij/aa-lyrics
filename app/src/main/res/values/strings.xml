@@ -77,6 +77,13 @@
     <string name="emby_api_key">Emby API key</string>
     <string name="emby_desc">Lyrics from your Emby server come first, the same ones Symfonium shows. Online sources fill in when Emby has none. The swap button on the car and phone screens switches the current song between Emby and online lyrics.</string>
     <string name="switch_lyrics_source">Switch lyrics source</string>
+    <string name="car_queue">Queue</string>
+    <string name="car_library">Library</string>
+    <string name="car_now_playing">Now playing</string>
+    <string name="car_no_player">Nothing is playing.</string>
+    <string name="car_queue_empty">%1$s isn\'t sharing its queue. In Symfonium, turn on Settings &gt; Playback &gt; Advanced &gt; Expose media session queue.</string>
+    <string name="car_library_unavailable">%1$s doesn\'t let other apps browse its library.</string>
+    <string name="car_library_empty">Nothing here.</string>
     <string name="prompt_channel">Android Auto: open lyrics prompt</string>
     <string name="prompt_title">Open lyrics?</string>
     <string name="prompt_yes">Yes</string>
