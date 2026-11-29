@@ -123,7 +123,7 @@ jobs:
 
               adb push LyricDrive-car.apk /sdcard/Download/
               ID=$(adb shell content query --uri content://media/external/file --projection _id --where "_display_name=\'LyricDrive-car.apk\'" | sed -n 's/.*_id=\([0-9]*\).*/\1/p')
-              adb shell am start -a android.intent.action.INSTALL_PACKAGE -p com.google.android.packageinstaller -d content://media/external/file/$ID -t application/vnd.android.package-archive --grant-read-uri-permission --ez android.intent.extra.NOT_UNKNOWN_SOURCE true --es android.intent.extra.INSTALLER_PACKAGE_NAME com.android.vending
+              adb shell am start -f 0x10008000 -a android.intent.action.INSTALL_PACKAGE -p com.google.android.packageinstaller -d content://media/external/file/$ID -t application/vnd.android.package-archive --grant-read-uri-permission --ez android.intent.extra.NOT_UNKNOWN_SOURCE true --es android.intent.extra.INSTALLER_PACKAGE_NAME com.android.vending
 
           After the install, delete the copy with `adb shell rm /sdcard/Download/LyricDrive-car.apk`. LyricDrive's Settings > Android Auto card shows whether the install record is right.
 

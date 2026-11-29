@@ -15,7 +15,7 @@ This is a fork of [IAmCosmin-YT/aa-lyrics](https://github.com/IAmCosmin-YT/aa-ly
 - Adds two line-timed sources after LRCLIB. YouTube Music matches YouTube Music playback exactly through the video ID, and searches for other players. NetEase Cloud Music has a large catalog, strongest for Chinese, Japanese and Korean music.
 - If one lyrics service is down while the others answered, the app reports "No lyrics" for the song. Before, it said the phone was offline.
 
-Tested on a OnePlus 11R with Android 16, Android Auto 18.0, Symfonium 15.1 and Emby 4.10, through the Android Auto Desktop Head Unit. On the first drive in a car, Android Auto hid LyricDrive because it had been installed with `adb install -i com.android.vending`. The install steps below give the install record a car expects, but they haven't been tried in a car yet. Wireless Android Auto is untested.
+Tested on a OnePlus 11R with Android 16, Android Auto 18.0, Symfonium 15.1 and Emby 4.10, through the Android Auto Desktop Head Unit. On the first drive in a car, Android Auto hid LyricDrive because it had been installed with `adb install -i com.android.vending`. After a reinstall with the steps below, the car listed it. Wireless Android Auto is untested.
 
 ## Install
 
@@ -32,12 +32,14 @@ Each push to this fork's default branch publishes a release with signed APKs. Do
    ```sh
    adb push LyricDrive-car.apk /sdcard/Download/
    ID=$(adb shell content query --uri content://media/external/file --projection _id --where "_display_name=\'LyricDrive-car.apk\'" | sed -n 's/.*_id=\([0-9]*\).*/\1/p')
-   adb shell am start -a android.intent.action.INSTALL_PACKAGE -p com.google.android.packageinstaller \
+   adb shell am start -f 0x10008000 -a android.intent.action.INSTALL_PACKAGE -p com.google.android.packageinstaller \
      -d content://media/external/file/$ID -t application/vnd.android.package-archive --grant-read-uri-permission \
      --ez android.intent.extra.NOT_UNKNOWN_SOURCE true --es android.intent.extra.INSTALLER_PACKAGE_NAME com.android.vending
    ```
 
-   Unlock the phone and tap Install. The installer records the Play Store because adb, which may install apps, asked for it. Then delete the copy with `adb shell rm /sdcard/Download/LyricDrive-car.apk`, so the next lookup finds only one file.
+   Unlock the phone and tap Install. The installer records the Play Store because adb, which may install apps, asked for it. Google Play Protect may ask to scan the app first. Then delete the copy with `adb shell rm /sdcard/Download/LyricDrive-car.apk`, so the next lookup finds only one file.
+
+   `-f 0x10008000` opens the installer in a new task. Without it, a second install soon after the first can bring back the earlier installer screen and not open the new APK.
 
    In LyricDrive, Settings > Android Auto should now say "Android Auto will list LyricDrive". If your phone's package installer has another name, put it in place of `com.google.android.packageinstaller`. `adb shell pm list packages installer` lists the candidates.
 

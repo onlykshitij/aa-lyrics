@@ -219,13 +219,13 @@ The fix is to open the system package installer from adb and ask it to record th
 ```sh
 adb push app/build/outputs/apk/car/release/app-car-release.apk /sdcard/Download/LyricDrive-car.apk
 ID=$(adb shell content query --uri content://media/external/file --projection _id --where "_display_name=\'LyricDrive-car.apk\'" | sed -n 's/.*_id=\([0-9]*\).*/\1/p')
-adb shell am start -a android.intent.action.INSTALL_PACKAGE -p com.google.android.packageinstaller \
+adb shell am start -f 0x10008000 -a android.intent.action.INSTALL_PACKAGE -p com.google.android.packageinstaller \
   -d content://media/external/file/$ID -t application/vnd.android.package-archive --grant-read-uri-permission \
   --ez android.intent.extra.NOT_UNKNOWN_SOURCE true --es android.intent.extra.INSTALLER_PACKAGE_NAME com.android.vending
 adb shell rm /sdcard/Download/LyricDrive-car.apk   # after tapping Install or Update on the phone
 ```
 
-An `adb push`ed file appears in `content://media/external/file` but not always in `media/external/downloads`, so the lookup uses the first. On a OnePlus 11R with Android 16, the result was "Installed by" `com.android.vending`, "Requested by" `com.google.android.packageinstaller` and originating package `com.android.shell`. An update this way keeps LyricDrive's settings. Whether Android Auto in a car accepts this record is not yet confirmed. Install while Android Auto is disconnected. [crash-review.md](crash-review.md) explains why.
+An `adb push`ed file appears in `content://media/external/file` but not always in `media/external/downloads`, so the lookup uses the first. On a OnePlus 11R with Android 16, the result was "Installed by" `com.android.vending`, "Requested by" `com.google.android.packageinstaller` and originating package `com.android.shell`. An update this way keeps LyricDrive's settings, and with this record the car listed LyricDrive. `-f 0x10008000` (`FLAG_ACTIVITY_NEW_TASK | FLAG_ACTIVITY_CLEAR_TASK`) opens the installer in a new task. Without it, a second install soon after the first brought the earlier installer task to the front, and the new APK never opened. Google Play Protect may ask to scan a new local build before it installs. Install while Android Auto is disconnected. [crash-review.md](crash-review.md) explains why.
 
 Methods that didn't work on that phone:
 
