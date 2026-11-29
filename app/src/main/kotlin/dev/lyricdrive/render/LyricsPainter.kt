@@ -190,7 +190,17 @@ class LyricsPainter(private val density: Float) {
     fun contentRect(area: Rect, expanded: Boolean, panelArea: Rect = area): Rect =
         if (!expanded) area else Rect(panelArea.left + panelWidth(panelArea).toInt(), area.top, area.right, area.bottom)
 
-    private fun panelWidth(area: Rect) = area.width() * 0.36f
+    private val panelPad = 12f * density
+
+    /** Title, artist, progress row, controls and source label under the cover. */
+    private val panelBlock = 172f * density
+
+    /** The cover is as tall as the text and controls under it allow, up to 36% of the width. */
+    private fun coverSize(area: Rect) =
+        min(area.width() * 0.36f - 2 * panelPad, area.height() - panelBlock - 2 * panelPad).coerceAtLeast(48f * density)
+
+    /** Only as wide as the cover, so the lyrics start right after it. */
+    private fun panelWidth(area: Rect) = coverSize(area) + 2 * panelPad
 
     private fun listSet(lines: List<LyricLine>, rect: Rect, frameTextSize: Float, typeface: Typeface) =
         layoutSet(lines, (rect.width() - 2 * sidePadding).toInt(), frameTextSize, typeface, center = false)
@@ -919,13 +929,10 @@ class LyricsPainter(private val density: Float) {
     /** Media-screen panel: cover, title, artist and progress on the left. */
     private fun drawPanel(canvas: Canvas, frame: Frame, e: Float) {
         val area = frame.panelArea
-        val panelW = panelWidth(area)
-        val pad = 28f * density
-        val shift = -panelW * 0.25f * (1f - e)
-        val left = area.left + pad + shift
-        val block = 196f * density // title, artist, progress, times, controls, source label
-        val size = min(panelW - 2 * pad, area.height() - block - 2 * pad).coerceAtLeast(48f * density)
-        val top = area.exactCenterY() - (size + block) / 2f
+        val size = coverSize(area)
+        val shift = -panelWidth(area) * 0.25f * (1f - e)
+        val left = area.left + panelPad + shift
+        val top = area.exactCenterY() - (size + panelBlock) / 2f
 
         frame.artwork?.takeUnless { it.isRecycled }?.let { art ->
             tmpRect.set(left, top, left + size, top + size)
@@ -940,52 +947,58 @@ class LyricsPainter(private val density: Float) {
         messagePaint.textAlign = Paint.Align.LEFT
         messagePaint.textSize = 22f * density
         messagePaint.alpha = (255 * e * frame.textAlpha).toInt()
-        frame.title?.let { canvas.drawText(ellipsize(it, messagePaint, size), left, top + size + 34f * density, messagePaint) }
+        frame.title?.let { canvas.drawText(ellipsize(it, messagePaint, size), left, top + size + 30f * density, messagePaint) }
         messagePaint.textSize = 17f * density
         messagePaint.alpha = (180 * e * frame.textAlpha).toInt()
-        frame.artist?.let { canvas.drawText(ellipsize(it, messagePaint, size), left, top + size + 60f * density, messagePaint) }
+        frame.artist?.let { canvas.drawText(ellipsize(it, messagePaint, size), left, top + size + 54f * density, messagePaint) }
 
-        // Progress bar with elapsed / total time, like Android Auto's own player.
+        // Elapsed time, progress bar and total time on one row.
         frame.durationMs?.takeIf { it > 0 }?.let { duration ->
             val position = frame.positionMs.coerceIn(0L, duration)
-            val barY = top + size + 82f * density
+            val baseline = top + size + 80f * density
+            messagePaint.textSize = 14f * density
+            messagePaint.alpha = (180 * e * frame.textAlpha).toInt()
+            val total = formatTime(duration)
+            // Sized by the total time on both ends, so the bar doesn't shift as the elapsed time grows.
+            val timeW = messagePaint.measureText(total) + 10f * density
+            canvas.drawText(formatTime(position), left, baseline, messagePaint)
+            messagePaint.textAlign = Paint.Align.RIGHT
+            canvas.drawText(total, left + size, baseline, messagePaint)
             val barH = 4f * density
+            val barY = baseline - 5f * density - barH / 2f
+            val barLeft = left + timeW
+            val barWidth = (size - 2 * timeW).coerceAtLeast(0f)
             fillPaint.color = frame.textColor
             fillPaint.alpha = (60 * e).toInt()
-            tmpRect.set(left, barY, left + size, barY + barH)
+            tmpRect.set(barLeft, barY, barLeft + barWidth, barY + barH)
             canvas.drawRoundRect(tmpRect, barH, barH, fillPaint)
             fillPaint.color = frame.highlight
             fillPaint.alpha = (255 * e).toInt()
-            tmpRect.right = left + size * position / duration.toFloat()
+            tmpRect.right = barLeft + barWidth * position / duration.toFloat()
             canvas.drawRoundRect(tmpRect, barH, barH, fillPaint)
-            messagePaint.textSize = 14f * density
-            messagePaint.alpha = (180 * e * frame.textAlpha).toInt()
-            canvas.drawText(formatTime(position), left, barY + 26f * density, messagePaint)
-            messagePaint.textAlign = Paint.Align.RIGHT
-            canvas.drawText(formatTime(duration), left + size, barY + 26f * density, messagePaint)
         }
-        drawControls(canvas, frame, left, size, top + size + 146f * density, e)
+        drawControls(canvas, frame, left, size, top + size + 120f * density, e)
         frame.lyricsSource?.let {
             messagePaint.textAlign = Paint.Align.LEFT
             messagePaint.textSize = 13f * density
             messagePaint.alpha = (150 * e * frame.textAlpha).toInt()
-            canvas.drawText("Lyrics: $it", left, top + size + 190f * density, messagePaint)
+            canvas.drawText(ellipsize("Lyrics: $it", messagePaint, size), left, top + size + 168f * density, messagePaint)
         }
         messagePaint.textAlign = Paint.Align.CENTER
     }
 
     /** Previous / play-pause / next under the progress bar; always visible, unlike the host's action strip. */
     private fun drawControls(canvas: Canvas, frame: Frame, left: Float, width: Float, cy: Float, e: Float) {
-        val r = 26f * density
+        val r = 30f * density
         val cx = floatArrayOf(left + width * 0.18f, left + width * 0.5f, left + width * 0.82f)
         val rects = arrayOf(previousButton, playPauseButton, nextButton)
         for (i in 0..2) {
-            if (e >= 0.5f) rects[i].set(cx[i] - r * 1.3f, cy - r * 1.3f, cx[i] + r * 1.3f, cy + r * 1.3f)
+            if (e >= 0.5f) rects[i].set(cx[i] - r * 1.25f, cy - r * 1.25f, cx[i] + r * 1.25f, cy + r * 1.25f)
             fillPaint.color = frame.textColor
             fillPaint.alpha = ((if (i == 1) 235 else 40) * e).toInt()
             canvas.drawCircle(cx[i], cy, r, fillPaint)
         }
-        val s = 9f * density
+        val s = 10.5f * density
         // Skip glyphs in the text color; the play glyph contrasts with its filled circle.
         fillPaint.color = frame.textColor
         fillPaint.alpha = (230 * e).toInt()

@@ -65,6 +65,8 @@ class LyricsSurfaceRenderer(
                     ambientSensor = { graph.ambientLight.level.value },
                     supportsFullScreen = true,
                     drawHeader = true,
+                    // Lyrics 15% larger than on the phone, for reading at a glance from the driver's seat.
+                    textScale = 1.15f,
                     onFollowChanged = onControlsChanged,
                 )
             }
