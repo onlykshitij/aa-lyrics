@@ -530,7 +530,9 @@ class LyricsPainter(private val density: Float) {
         if (alpha <= 0.01f) return
         if (frame.style.outline) drawOutline(canvas, paint, layout, alpha, frame)
         when {
-            words.isEmpty() -> drawFilled(canvas, paint, layout, filledCharacters(text, words, startMs, frame.positionMs), frame, alpha, color)
+            // The letter effects below draw one character at a time, which breaks text that needs shaping
+            // (Indic vowel signs and conjuncts, Arabic joining, emoji); the soft wipe draws whole runs.
+            words.isEmpty() || needsShaping(text) -> drawFilled(canvas, paint, layout, filledCharacters(text, words, startMs, frame.positionMs), frame, alpha, color)
             frame.style.wordEffect == WordEffect.TYPEWRITER -> drawTypewriter(canvas, paint, layout, words, frame, alpha, color)
             else -> {
                 drawKinetic(canvas, paint, layout, words, frame, alpha, color)
@@ -1140,3 +1142,14 @@ class LyricsPainter(private val density: Float) {
         TextUtils.ellipsize(text, paint, width.toFloat(), TextUtils.TruncateAt.END).toString()
 }
 
+private val JOINING_SCRIPTS = setOf(
+    Character.UnicodeScript.ARABIC, Character.UnicodeScript.SYRIAC, Character.UnicodeScript.NKO, Character.UnicodeScript.MONGOLIAN,
+)
+
+/** True when drawing [text] one UTF-16 unit at a time would break it: marks, joiners, surrogates or a joining script. */
+internal fun needsShaping(text: CharSequence): Boolean = text.any { c ->
+    Character.isSurrogate(c) || when (Character.getType(c).toByte()) {
+        Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK, Character.FORMAT -> true
+        else -> Character.UnicodeScript.of(c.code) in JOINING_SCRIPTS
+    }
+}
