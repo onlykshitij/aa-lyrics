@@ -85,6 +85,8 @@ class LyricsPainter(private val density: Float) {
         val isPlaying: Boolean = false,
         /** Where the cover panel goes; unlike [area] it ignores the host's buttons coming and going. */
         val panelArea: Rect = area,
+        /** 0..1 visibility of the controls drawn on the cover after a tap, when the panel puts them there. */
+        val controlsAlpha: Float = 1f,
     )
 
     /** Rows drawn in the last frame, for tap hit-testing. */
@@ -196,12 +198,20 @@ class LyricsPainter(private val density: Float) {
 
     private val panelPad = 12f * density
 
-    /** Title, artist, progress row, controls and source label under the cover. */
-    private val panelBlock = 172f * density
+    /** Progress row, controls and source label under the cover; title and artist sit on the cover itself. */
+    private val panelBlock = 122f * density
 
-    /** The cover is as tall as the text and controls under it allow, up to 36% of the width. */
+    /** Only the source label, when the controls appear on the cover on tap. */
+    private val sourceBlock = 26f * density
+
+    private fun coverWidthCap(area: Rect) = area.width() * 0.36f - 2 * panelPad
+
+    /** Full screen: with the controls under it the cover would be limited by height, so they go on the cover on tap. */
+    private fun controlsOnTap(area: Rect) = coverWidthCap(area) > area.height() - panelBlock - 2 * panelPad
+
+    /** The cover is as tall as what's under it allows, up to 36% of the width. */
     private fun coverSize(area: Rect) =
-        min(area.width() * 0.36f - 2 * panelPad, area.height() - panelBlock - 2 * panelPad).coerceAtLeast(48f * density)
+        min(coverWidthCap(area), area.height() - (if (controlsOnTap(area)) sourceBlock else panelBlock) - 2 * panelPad).coerceAtLeast(48f * density)
 
     /** Only as wide as the cover, so the lyrics start right after it. */
     private fun panelWidth(area: Rect) = coverSize(area) + 2 * panelPad
@@ -930,85 +940,127 @@ class LyricsPainter(private val density: Float) {
 
     // ------------------------------------------------------------------ chrome
 
-    /** Media-screen panel: cover, title, artist and progress on the left. */
+    /** Media-screen panel: cover with title and artist on it, then progress, controls and the lyrics source. */
     private fun drawPanel(canvas: Canvas, frame: Frame, e: Float) {
         val area = frame.panelArea
         val size = coverSize(area)
+        val onTap = controlsOnTap(area)
         val shift = -panelWidth(area) * 0.25f * (1f - e)
         val left = area.left + panelPad + shift
-        val top = area.exactCenterY() - (size + panelBlock) / 2f
+        val top = area.exactCenterY() - (size + if (onTap) sourceBlock else panelBlock) / 2f
 
-        frame.artwork?.takeUnless { it.isRecycled }?.let { art ->
-            tmpRect.set(left, top, left + size, top + size)
-            canvas.save()
-            path.reset()
-            path.addRoundRect(tmpRect, 18f * density, 18f * density, Path.Direction.CW)
-            canvas.clipPath(path)
+        tmpRect.set(left, top, left + size, top + size)
+        canvas.save()
+        path.reset()
+        path.addRoundRect(tmpRect, 18f * density, 18f * density, Path.Direction.CW)
+        canvas.clipPath(path)
+        val art = frame.artwork?.takeUnless { it.isRecycled }
+        if (art != null) {
             bitmapPaint.alpha = (255 * e).toInt()
             canvas.drawBitmap(art, null, tmpRect, bitmapPaint)
-            canvas.restore()
+        } else {
+            fillPaint.color = frame.textColor
+            fillPaint.alpha = (30 * e).toInt()
+            canvas.drawRect(tmpRect, fillPaint)
         }
+        // Title and artist go on the bottom of the cover over a dark fade, so the cover can take that height.
+        fillPaint.color = Color.BLACK
+        fillPaint.alpha = (255 * e).toInt()
+        fillPaint.shader = LinearGradient(0f, top + size * 0.5f, 0f, top + size, Color.TRANSPARENT, Color.argb(190, 0, 0, 0), Shader.TileMode.CLAMP)
+        canvas.drawRect(tmpRect, fillPaint)
+        // On tap (full screen), the time row and buttons rise into the bottom of the cover in the same order as
+        // beside Maps, under the title and artist, over a deeper fade.
+        val shown = if (onTap) frame.controlsAlpha else 0f
+        val a = e * shown
+        val lift = 112f * density * shown
+        if (a > 0.01f) {
+            fillPaint.alpha = (255 * a).toInt()
+            fillPaint.shader = LinearGradient(0f, top + size - 230f * density, 0f, top + size, Color.TRANSPARENT, Color.argb(200, 0, 0, 0), Shader.TileMode.CLAMP)
+            canvas.drawRect(tmpRect, fillPaint)
+        }
+        fillPaint.shader = null
+        // With the controls hidden, a thin bar along the cover's bottom edge still shows progress.
+        val progress = frame.durationMs?.takeIf { it > 0 }?.let { frame.positionMs.coerceIn(0L, it) / it.toFloat() }
+        if (onTap && progress != null) {
+            fillPaint.color = frame.highlight
+            fillPaint.alpha = (255 * e * (1f - shown)).toInt()
+            canvas.drawRect(left, top + size - 4f * density, left + size * progress, top + size, fillPaint)
+        }
+        canvas.restore()
+        val inset = 14f * density
+        messagePaint.color = Color.WHITE
         messagePaint.textAlign = Paint.Align.LEFT
         messagePaint.textSize = 22f * density
         messagePaint.alpha = (255 * e * frame.textAlpha).toInt()
-        frame.title?.let { canvas.drawText(ellipsize(it, messagePaint, size), left, top + size + 30f * density, messagePaint) }
+        frame.title?.let { canvas.drawText(ellipsize(it, messagePaint, size - 2 * inset), left + inset, top + size - 40f * density - lift, messagePaint) }
         messagePaint.textSize = 17f * density
-        messagePaint.alpha = (180 * e * frame.textAlpha).toInt()
-        frame.artist?.let { canvas.drawText(ellipsize(it, messagePaint, size), left, top + size + 54f * density, messagePaint) }
+        messagePaint.alpha = (210 * e * frame.textAlpha).toInt()
+        frame.artist?.let { canvas.drawText(ellipsize(it, messagePaint, size - 2 * inset), left + inset, top + size - 16f * density - lift, messagePaint) }
+        messagePaint.color = frame.textColor
 
-        // Elapsed time, progress bar and total time on one row.
-        frame.durationMs?.takeIf { it > 0 }?.let { duration ->
-            val position = frame.positionMs.coerceIn(0L, duration)
-            val baseline = top + size + 80f * density
-            messagePaint.textSize = 14f * density
-            messagePaint.alpha = (180 * e * frame.textAlpha).toInt()
-            val total = formatTime(duration)
-            // Sized by the total time on both ends, so the bar doesn't shift as the elapsed time grows.
-            val timeW = messagePaint.measureText(total) + 10f * density
-            canvas.drawText(formatTime(position), left, baseline, messagePaint)
-            messagePaint.textAlign = Paint.Align.RIGHT
-            canvas.drawText(total, left + size, baseline, messagePaint)
-            val barH = 4f * density
-            val barY = baseline - 5f * density - barH / 2f
-            val barLeft = left + timeW
-            val barWidth = (size - 2 * timeW).coerceAtLeast(0f)
-            fillPaint.color = frame.textColor
-            fillPaint.alpha = (60 * e).toInt()
-            tmpRect.set(barLeft, barY, barLeft + barWidth, barY + barH)
-            canvas.drawRoundRect(tmpRect, barH, barH, fillPaint)
-            fillPaint.color = frame.highlight
-            fillPaint.alpha = (255 * e).toInt()
-            tmpRect.right = barLeft + barWidth * position / duration.toFloat()
-            canvas.drawRoundRect(tmpRect, barH, barH, fillPaint)
+        if (!onTap) {
+            drawProgressRow(canvas, frame, left, size, top + size + 26f * density, e, frame.textColor)
+            drawControls(canvas, frame, left, size, top + size + 68f * density, e)
+        } else if (a > 0.01f) {
+            drawProgressRow(canvas, frame, left + inset, size - 2 * inset, top + size - 86f * density, a, Color.WHITE)
+            drawControls(canvas, frame, left, size, top + size - 44f * density, a, Color.WHITE)
         }
-        drawControls(canvas, frame, left, size, top + size + 120f * density, e)
         frame.lyricsSource?.let {
             messagePaint.textAlign = Paint.Align.LEFT
             messagePaint.textSize = 13f * density
             messagePaint.alpha = (150 * e * frame.textAlpha).toInt()
-            canvas.drawText(ellipsize("Lyrics: $it", messagePaint, size), left, top + size + 168f * density, messagePaint)
+            canvas.drawText(ellipsize("Lyrics: $it", messagePaint, size), left, top + size + (if (onTap) 20f else 118f) * density, messagePaint)
         }
         messagePaint.textAlign = Paint.Align.CENTER
     }
 
+    /** Elapsed time, progress bar and total time on one row. */
+    private fun drawProgressRow(canvas: Canvas, frame: Frame, left: Float, width: Float, baseline: Float, e: Float, color: Int) {
+        val duration = frame.durationMs?.takeIf { it > 0 } ?: return
+        val position = frame.positionMs.coerceIn(0L, duration)
+        messagePaint.color = color
+        messagePaint.textAlign = Paint.Align.LEFT
+        messagePaint.textSize = 14f * density
+        messagePaint.alpha = (180 * e * frame.textAlpha).toInt()
+        val total = formatTime(duration)
+        // Sized by the total time on both ends, so the bar doesn't shift as the elapsed time grows.
+        val timeW = messagePaint.measureText(total) + 10f * density
+        canvas.drawText(formatTime(position), left, baseline, messagePaint)
+        messagePaint.textAlign = Paint.Align.RIGHT
+        canvas.drawText(total, left + width, baseline, messagePaint)
+        val barH = 4f * density
+        val barY = baseline - 5f * density - barH / 2f
+        val barLeft = left + timeW
+        val barWidth = (width - 2 * timeW).coerceAtLeast(0f)
+        fillPaint.color = color
+        fillPaint.alpha = (60 * e).toInt()
+        tmpRect.set(barLeft, barY, barLeft + barWidth, barY + barH)
+        canvas.drawRoundRect(tmpRect, barH, barH, fillPaint)
+        fillPaint.color = frame.highlight
+        fillPaint.alpha = (255 * e).toInt()
+        tmpRect.right = barLeft + barWidth * position / duration.toFloat()
+        canvas.drawRoundRect(tmpRect, barH, barH, fillPaint)
+        messagePaint.color = frame.textColor
+    }
+
     /** Previous / play-pause / next under the progress bar; always visible, unlike the host's action strip. */
-    private fun drawControls(canvas: Canvas, frame: Frame, left: Float, width: Float, cy: Float, e: Float) {
+    private fun drawControls(canvas: Canvas, frame: Frame, left: Float, width: Float, cy: Float, e: Float, color: Int = frame.textColor) {
         val r = 30f * density
         val cx = floatArrayOf(left + width * 0.18f, left + width * 0.5f, left + width * 0.82f)
         val rects = arrayOf(previousButton, playPauseButton, nextButton)
         for (i in 0..2) {
             if (e >= 0.5f) rects[i].set(cx[i] - r * 1.25f, cy - r * 1.25f, cx[i] + r * 1.25f, cy + r * 1.25f)
-            fillPaint.color = frame.textColor
+            fillPaint.color = color
             fillPaint.alpha = ((if (i == 1) 235 else 40) * e).toInt()
             canvas.drawCircle(cx[i], cy, r, fillPaint)
         }
         val s = 10.5f * density
         // Skip glyphs in the text color; the play glyph contrasts with its filled circle.
-        fillPaint.color = frame.textColor
+        fillPaint.color = color
         fillPaint.alpha = (230 * e).toInt()
         drawSkip(canvas, cx[0], cy, s, forward = false)
         drawSkip(canvas, cx[2], cy, s, forward = true)
-        fillPaint.color = if (ColorUtils.calculateLuminance(frame.textColor) > 0.5) Color.BLACK else Color.WHITE
+        fillPaint.color = if (ColorUtils.calculateLuminance(color) > 0.5) Color.BLACK else Color.WHITE
         fillPaint.alpha = (255 * e).toInt()
         path.reset()
         if (frame.isPlaying) {
@@ -1087,3 +1139,4 @@ class LyricsPainter(private val density: Float) {
     private fun ellipsize(text: String, paint: TextPaint, width: Number): String =
         TextUtils.ellipsize(text, paint, width.toFloat(), TextUtils.TruncateAt.END).toString()
 }
+

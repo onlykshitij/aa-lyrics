@@ -82,13 +82,17 @@ class LyricsController(
     private var tapRect: RectF? = null
     private var tapUptime = 0L
 
+    /** Until when the controls show on the cover after a tap (full-screen car layout). */
+    private var controlsUntil = 0L
+
     private var lastContentRect = Rect()
     private var lastTextSize = 30f * density
     private var lastTypeface = dev.lyricdrive.data.settings.BackgroundMode.ALBUM_FLUID.theme().typeface
 
     /** True while something animates; callers may drop to a low frame rate otherwise. */
     fun isAnimating(): Boolean =
-        source.isPlaying || spring.isRunning || fling?.isRunning == true || expansionSpring.isRunning || !isFollowing
+        source.isPlaying || spring.isRunning || fling?.isRunning == true || expansionSpring.isRunning || !isFollowing ||
+            SystemClock.uptimeMillis() < controlsUntil
 
     fun draw(canvas: Canvas, width: Int, height: Int, lyricsArea: Rect, frameTimeNanos: Long) {
         drawOrNull(canvas) { drawFrame(canvas, width, height, lyricsArea, frameTimeNanos) }?.let { e ->
@@ -167,7 +171,9 @@ class LyricsController(
         val panelArea = Rect(lyricsArea.left, edge, (width - edge).coerceAtLeast(lyricsArea.right), lyricsArea.bottom)
         val contentRect = painter.contentRect(lyricsArea, expanded = expansion >= 0.5f, panelArea)
         lastContentRect = contentRect
-        lastTextSize = 30f * density * textScale
+        // In the car, a wide lyrics column (full screen) gets larger text, so the lines use the width.
+        val widthScale = if (supportsFullScreen) (contentRect.width() / (560f * density)).coerceIn(1f, 1.6f) else 1f
+        lastTextSize = 30f * density * textScale * widthScale
         lastTypeface = theme.typeface
         if (lines !== shownLines) {
             shownLines = lines
@@ -251,6 +257,7 @@ class LyricsController(
             lyricsSource = (state as? LyricsState.Ready)?.lyrics?.source,
             isPlaying = source.isPlaying,
             panelArea = panelArea,
+            controlsAlpha = ((controlsUntil - SystemClock.uptimeMillis()).toFloat() / CONTROLS_FADE_MS).coerceIn(0f, 1f),
         )
         drawSafely(canvas, frame)
     }
@@ -390,6 +397,8 @@ class LyricsController(
 
     /** Tap-to-resync: seek the player to the tapped line. */
     fun onTap(x: Float, y: Float) {
+        // Any tap shows the cover's controls (where the layout puts them there); a tap on a shown button also acts.
+        controlsUntil = SystemClock.uptimeMillis() + CONTROLS_MS
         when {
             painter.previousButton.contains(x, y) -> return source.skipToPrevious()
             painter.playPauseButton.contains(x, y) -> return source.togglePlayPause()
@@ -443,6 +452,8 @@ class LyricsController(
     private companion object {
         const val RESUME_DELAY_MS = 4_000L
         const val TAP_FEEDBACK_MS = 350L
+        const val CONTROLS_MS = 5_000L
+        const val CONTROLS_FADE_MS = 400L
         const val MIN_PULSE_INTERVAL_MS = 333L
         val SAFE_STYLE = LyricStyleSpec()
     }
