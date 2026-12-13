@@ -11,6 +11,7 @@ import android.graphics.Rect
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
+import android.os.SystemClock
 import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
@@ -241,7 +242,33 @@ class LyricsPainter(private val density: Float) {
 
     // ------------------------------------------------------------------ frame
 
+    /** True while a too-long title scrolls, so the caller keeps drawing at full frame rate. */
+    var marqueeRunning = false
+        private set
+    private var marqueeText: String? = null
+    private var marqueeSince = 0L
+
+    /** Draws [text] at [x]; wider than [width], it scrolls left in a loop with a pause at the start, as music apps do. */
+    private fun drawMarquee(canvas: Canvas, text: String, x: Float, baseline: Float, width: Float, paint: Paint) {
+        val textW = paint.measureText(text)
+        if (textW <= width) return canvas.drawText(text, x, baseline, paint)
+        val now = SystemClock.uptimeMillis()
+        if (text != marqueeText) {
+            marqueeText = text
+            marqueeSince = now
+        }
+        marqueeRunning = true
+        val loop = textW + MARQUEE_GAP_DP * density
+        val offset = marqueeOffset(now - marqueeSince, loop, MARQUEE_DP_PER_S * density)
+        canvas.save()
+        canvas.clipRect(x, baseline - paint.textSize * 1.2f, x + width, baseline + paint.textSize * 0.4f)
+        canvas.drawText(text, x - offset, baseline, paint)
+        canvas.drawText(text, x - offset + loop, baseline, paint)
+        canvas.restore()
+    }
+
     fun draw(canvas: Canvas, frame: Frame) {
+        marqueeRunning = false
         hitRows.clear()
         resumeButton.setEmpty()
         previousButton.setEmpty()
@@ -900,6 +927,8 @@ class LyricsPainter(private val density: Float) {
         const val BACKING_ALPHA = 0.5f
         const val BACKING_ALPHA_ACTIVE = 0.8f
         const val SECONDARY_ALPHA = 0.75f
+        const val MARQUEE_GAP_DP = 48f
+        const val MARQUEE_DP_PER_S = 32f
     }
 
     /** Classic bouncing ball: arcs from word to word, landing on each one as it starts. */
@@ -990,14 +1019,18 @@ class LyricsPainter(private val density: Float) {
         }
         canvas.restore()
         val inset = 14f * density
+        // Title and artist grow with the cover: 22 / 17 dp beside Maps, about 29 / 21 dp on a full-screen cover.
+        val titleSize = (size * 0.075f).coerceIn(22f * density, 34f * density)
+        val artistSize = (size * 0.055f).coerceIn(17f * density, 25f * density)
+        val artistBase = top + size - 16f * density - lift
         messagePaint.color = Color.WHITE
         messagePaint.textAlign = Paint.Align.LEFT
-        messagePaint.textSize = 22f * density
+        messagePaint.textSize = titleSize
         messagePaint.alpha = (255 * e * frame.textAlpha).toInt()
-        frame.title?.let { canvas.drawText(ellipsize(it, messagePaint, size - 2 * inset), left + inset, top + size - 40f * density - lift, messagePaint) }
-        messagePaint.textSize = 17f * density
+        frame.title?.let { drawMarquee(canvas, it, left + inset, artistBase - artistSize - 8f * density, size - 2 * inset, messagePaint) }
+        messagePaint.textSize = artistSize
         messagePaint.alpha = (210 * e * frame.textAlpha).toInt()
-        frame.artist?.let { canvas.drawText(ellipsize(it, messagePaint, size - 2 * inset), left + inset, top + size - 16f * density - lift, messagePaint) }
+        frame.artist?.let { canvas.drawText(ellipsize(it, messagePaint, size - 2 * inset), left + inset, artistBase, messagePaint) }
         messagePaint.color = frame.textColor
 
         if (!onTap) {
@@ -1152,4 +1185,16 @@ internal fun needsShaping(text: CharSequence): Boolean = text.any { c ->
         Character.NON_SPACING_MARK, Character.COMBINING_SPACING_MARK, Character.ENCLOSING_MARK, Character.FORMAT -> true
         else -> Character.UnicodeScript.of(c.code) in JOINING_SCRIPTS
     }
+}
+
+private const val MARQUEE_PAUSE_MS = 2_500L
+
+/**
+ * How far a scrolling title has moved [elapsedMs] after it appeared: it rests for [MARQUEE_PAUSE_MS], then moves
+ * one [loopPx] (text plus gap) at [pxPerSecond], and the cycle repeats from rest.
+ */
+internal fun marqueeOffset(elapsedMs: Long, loopPx: Float, pxPerSecond: Float): Float {
+    val scrollMs = (loopPx / pxPerSecond * 1000f).toLong().coerceAtLeast(1)
+    val t = elapsedMs % (MARQUEE_PAUSE_MS + scrollMs)
+    return if (t < MARQUEE_PAUSE_MS) 0f else loopPx * (t - MARQUEE_PAUSE_MS) / scrollMs
 }

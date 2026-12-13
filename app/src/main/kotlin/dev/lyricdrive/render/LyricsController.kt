@@ -92,7 +92,7 @@ class LyricsController(
     /** True while something animates; callers may drop to a low frame rate otherwise. */
     fun isAnimating(): Boolean =
         source.isPlaying || spring.isRunning || fling?.isRunning == true || expansionSpring.isRunning || !isFollowing ||
-            SystemClock.uptimeMillis() < controlsUntil
+            SystemClock.uptimeMillis() < controlsUntil || painter.marqueeRunning
 
     fun draw(canvas: Canvas, width: Int, height: Int, lyricsArea: Rect, frameTimeNanos: Long) {
         drawOrNull(canvas) { drawFrame(canvas, width, height, lyricsArea, frameTimeNanos) }?.let { e ->
